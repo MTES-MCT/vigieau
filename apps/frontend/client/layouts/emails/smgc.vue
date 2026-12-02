@@ -3,7 +3,7 @@ import { ecosystemLinks, mandatoryLinks, ministryLogoText } from '../../data/ins
 const operatorImgSrc: string = '/logo_smgc_veolia.png'
 const operatorImgAlt: string = 'SMGC et Veolia'
 const operatorImgStyle: any = {
-  'max-width': '300px'
+  'max-width': 'min(300px, 100%)'
 };
 const key = ref(0);
 const runTimeConfig = useRuntimeConfig().public;
@@ -29,7 +29,8 @@ const runTimeConfig = useRuntimeConfig().public;
     </div>
     <slot/>
   </div>
-  <DsfrFooter :logo-text="ministryLogoText"
+  <DsfrFooter class="smgc-footer"
+              :logo-text="ministryLogoText"
               :mandatoryLinks="mandatoryLinks"
               :operatorImgSrc="operatorImgSrc"
               :operatorImgAlt="operatorImgAlt"
@@ -38,5 +39,12 @@ const runTimeConfig = useRuntimeConfig().public;
   </DsfrFooter>
 </template>
 
-<style lang="scss">
+<style scoped lang="scss">
+.smgc-footer :deep(.fr-footer__brand) {
+  max-width: 100%;
+}
+
+.smgc-footer :deep(.fr-footer__brand-link) {
+  min-width: 0;
+}
 </style>
