@@ -20,7 +20,9 @@ describe('Identité et navigation de VigiEau Admin', () => {
     mockUser();
     cy.visit('/connexion');
     cy.contains('h1', 'Connexion à VigiEau Admin').should('be.visible');
-    cy.get('header .fr-header__service-title').should('contain', 'VigiEau Admin');
+    cy.get('header .fr-header__service-title').invoke('text').then(text => {
+      expect(text.trim()).to.equal('VigiEau Admin');
+    });
     cy.get('header .fr-logo, footer .fr-logo').should(($logos) => {
       expect($logos).to.have.length(2);
       for (const logo of $logos) {
@@ -40,6 +42,12 @@ describe('Identité et navigation de VigiEau Admin', () => {
       cy.contains('h1', heading).should('be.visible');
       cy.reload();
       cy.contains('h1', heading).should('be.visible');
+      if (path === '/accessibilite') {
+        cy.get('main a[href^="tel:"]').should('not.exist');
+        cy.contains('h2', 'Amélioration et contact').nextUntil('h2').invoke('text')
+          .should('contain', 'E-mail')
+          .and('not.match', /téléphone|(?:0|\+33\s?)[1-9](?:[\s.-]?\d{2}){4}/i);
+      }
       cy.get('header a[href="/arrete-restriction"]').should('not.exist');
     }
     cy.visit('/journal-activite');

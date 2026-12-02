@@ -39,6 +39,9 @@ describe('Contenus partagés accessibles', () => {
   for (const [route, partner] of [['/emails', 'Grand Chambéry'], ['/emails/smgc', 'SMGC et Veolia']]) {
     it(`associe le ministère et ${partner} sur ${route}`, () => {
       cy.visit(route);
+      cy.get('header .fr-header__service-title').invoke('text').then(text => {
+        expect(text.trim()).to.equal('VigiEau');
+      });
       for (const width of [320, 390, 1400]) {
         cy.viewport(width, 800);
         for (const region of ['header', 'footer']) {

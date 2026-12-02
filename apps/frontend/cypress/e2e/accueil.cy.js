@@ -36,10 +36,8 @@ describe('Test de la home page', () => {
   describe(`Header`, () => {
     it(`Le header doit s'afficher correctement`, () => {
       cy.get('body .fr-header').should('exist');
-      cy.get('.fr-header__service-title').should(($title) => {
-        const title = $title.clone();
-        title.find('.fr-badge').remove();
-        expect(title.text().trim()).to.equal('VigiEau');
+      cy.get('.fr-header__service-title').invoke('text').then(text => {
+        expect(text.trim()).to.equal('VigiEau');
       });
       cy.get('.fr-header__operator').should('not.exist');
       cy.get('body .fr-header .fr-logo')

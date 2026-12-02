@@ -164,7 +164,9 @@ describe('Documents et pages institutionnelles accessibles', () => {
         'a[href="https://beta.gouv.fr/accessibilite/schema-pluriannuel#plan-2026"]',
       ).should('be.visible');
       cy.get('a[href^="mailto:"]').should('be.visible');
-      cy.get('a[href^="tel:"]').should('be.visible');
+      cy.get('a[href^="tel:"]').should('not.exist');
+      cy.get('#amelioration-contact').nextUntil('h2').invoke('text')
+        .should('not.match', /téléphone|(?:0|\+33\s?)[1-9](?:[\s.-]?\d{2}){4}/i);
       cy.root()
         .should('not.contain.text', 'Parmis')
         .and('not.contain.text', '65,38')
