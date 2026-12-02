@@ -120,7 +120,7 @@ function stubReferenceData() {
   });
 }
 
-function stubRestrictionMap() {
+function stubRestrictionMap(style = emptyMapStyle) {
   cy.intercept('GET', '**/zones/publication', {
     statusCode: 200,
     body: zonePublication,
@@ -128,7 +128,7 @@ function stubRestrictionMap() {
   cy.intercept(
     'GET',
     'https://openmaptiles.data.gouv.fr/styles/osm-bright/style.json',
-    { statusCode: 200, body: emptyMapStyle },
+    { statusCode: 200, body: style },
   );
   cy.intercept(
     'GET',
@@ -137,16 +137,16 @@ function stubRestrictionMap() {
       statusCode: 200,
       body: { tilejson: '3.0.0', tiles: [] },
     },
-  );
+  ).as('administrativeSource');
   cy.intercept('GET', 'https://example.test/zones/42.pmtiles*', {
     statusCode: 503,
     body: 'Archive cartographique indisponible pendant le test',
   });
 }
 
-function stubPublicDataApis() {
+function stubPublicDataApis(style = emptyMapStyle) {
   stubReferenceData();
-  stubRestrictionMap();
+  stubRestrictionMap(style);
   cy.intercept('HEAD', '**/*.pmtiles*', {
     statusCode: 503,
     body: '',
@@ -588,6 +588,62 @@ describe('Plusieurs tableaux paginés sur la même page', () => {
       expect(rectangle.right).to.be.at.most(viewportWidth);
     });
   });
+});
+
+describe('Export PNG des cartes de données', () => {
+  const style = {
+    version: 8,
+    sources: {
+      repere: {
+        type: 'geojson',
+        data: { type: 'Point', coordinates: [2.2, 46.6] },
+      },
+    },
+    layers: [
+      { id: 'fond', type: 'background', paint: { 'background-color': '#4a7298' } },
+      {
+        id: 'repere',
+        type: 'circle',
+        source: 'repere',
+        paint: { 'circle-radius': 40, 'circle-color': '#d82073' },
+      },
+    ],
+  };
+
+  for (const route of ['carte-historique', 'carte-commune']) {
+    it(`inclut le fond et la géométrie WebGL dans le PNG de ${route}`, () => {
+      stubPublicDataApis(style);
+      cy.visit(`/donnees/${route}`);
+      // Both maps request administrative boundaries after the base style has rendered.
+      cy.wait('@administrativeSource');
+      cy.get('.maplibregl-canvas').should('be.visible');
+      cy.window().then((win) => {
+        cy.spy(win.HTMLAnchorElement.prototype, 'click').as('download');
+      });
+      cy.contains('button', 'Télécharger la carte en .png').click();
+      cy.get('@download').should('have.been.calledOnce').then((spy) => {
+        const filename = spy.firstCall.thisValue.download;
+        expect(filename).to.match(/\.png$/);
+        return cy.readFile(`${Cypress.config('downloadsFolder')}/${filename}`, 'base64');
+      }).then(async (base64) => {
+        const blob = Cypress.Blob.base64StringToBlob(base64, 'image/png');
+        const image = await createImageBitmap(blob);
+        const context = new OffscreenCanvas(240, 160).getContext('2d');
+        context.drawImage(image, 0, 0, 240, 160);
+        image.close();
+
+        const { data } = context.getImageData(0, 0, 240, 160);
+        let background = 0;
+        let marker = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i] === 74 && data[i + 1] === 114 && data[i + 2] === 152) background++;
+          if (data[i] === 216 && data[i + 1] === 32 && data[i + 2] === 115) marker++;
+        }
+        expect(background, 'surface du fond cartographique dans le PNG').to.be.above(1000);
+        expect(marker, 'point géographique dans le PNG').to.be.above(5);
+      });
+    });
+  }
 });
 
 describe('Balayage Chrome des routes publiques de données à 320 px', () => {
