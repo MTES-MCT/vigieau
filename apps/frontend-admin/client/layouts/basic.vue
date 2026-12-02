@@ -8,13 +8,18 @@ const runTimeConfig = useRuntimeConfig().public;
 const authStore = useAuthStore();
 const contextStore = useContextStore();
 const serviceTitle = runTimeConfig.appName as string;
-const logoText = ['République', 'Française'];
+const logoText = ['Ministère', 'de la Transition', 'écologique'];
+const serviceDescription = 'Saisir et gérer les arrêtés de restriction des usages de l’eau';
+const skipLinks = [
+  { id: 'main-content', text: 'Contenu' },
+  { id: 'footer', text: 'Pied de page' },
+];
 const modalSchemeOpened = ref(false);
 const schemeFormRef = ref(null);
 const { theme, scheme, setScheme } = useScheme() as any;
 const accountOpened = ref(false);
 const route = useRoute();
-const showAlerts = computed(() => route.path !== '/connexion' && route.path !== '/');
+const showAlerts = computed(() => authStore.user && route.path !== '/connexion' && route.path !== '/');
 const quickLinks: Ref<any[]> = ref([]);
 const navItems: Ref<any[]> = ref([]);
 
@@ -30,6 +35,7 @@ const accountOptions = (icon: boolean) => {
   if (['mte', 'departement'].includes(authStore.user?.role)) {
     links.push({
       text: 'Gestion des arrêtés municipaux',
+      to: '/arrete-municipal',
       onclick: () => {
         navigateTo('/arrete-municipal');
       },
@@ -37,6 +43,7 @@ const accountOptions = (icon: boolean) => {
     });
     links.push({
       text: 'Mon département',
+      to: '/mon-departement',
       onclick: () => {
         navigateTo('/mon-departement');
       },
@@ -82,13 +89,14 @@ const loadQuickLinks = async () => {
         $event?.preventDefault();
         accountOpened.value = !accountOpened.value;
         setTimeout(() => {
-          const buttons = document.querySelector('.fr-header .fr-btns-group');
-          const menu = document.querySelector('.fr-header__menu-list-link');
-          const menuWidth = menu?.getElementsByClassName('fr-menu__list')[0].getBoundingClientRect().width;
-          if (!buttons || !menu || !menuWidth) {
+          const buttons = document.querySelector('.fr-header__tools-links');
+          const menu = document.getElementById('account-menu-list');
+          if (!buttons || !menu) {
             return;
           }
-          menu.style.right = document.body.clientWidth - buttons.getBoundingClientRect().right + menuWidth + 'px';
+          const bounds = buttons.getBoundingClientRect();
+          menu.style.right = document.documentElement.clientWidth - bounds.right + 'px';
+          menu.style.top = bounds.bottom + window.scrollY + 'px';
         });
       },
     });
@@ -109,7 +117,7 @@ const loadNavItems = async () => {
       to: '/arrete-restriction',
     });
   }
-  if (isAuthenticated && ['departement', 'commune'].includes(authStore.user?.role)) {
+  if (isAuthenticated) {
     links.push({
       title: 'Mon compte',
       links: accountOptions(false),
@@ -133,19 +141,28 @@ const mandatoryLinks: any[] = [
     label: 'Données personnelles',
     to: '/donnees-personnelles',
   },
+  { label: 'Cookies', to: '/cookies' },
 ];
-const ecosystemLinks: any[] = [
+const ecosystemLinks = [
   {
-    label: 'beta.gouv.fr',
-    href: 'https://beta.gouv.fr',
+    label: 'legifrance.gouv.fr',
+    href: 'https://legifrance.gouv.fr',
+    title: 'Légifrance, nouvelle fenêtre',
   },
   {
-    label: 'gouvernement.fr',
-    href: 'https://gouvernement.fr',
+    label: 'info.gouv.fr',
+    href: 'https://info.gouv.fr',
+    title: 'Informations gouvernementales, nouvelle fenêtre',
+  },
+  {
+    label: 'service-public.gouv.fr',
+    href: 'https://service-public.gouv.fr',
+    title: 'Informations et démarches administratives, nouvelle fenêtre',
   },
   {
     label: 'data.gouv.fr',
     href: 'https://data.gouv.fr',
+    title: 'Plateforme des données publiques, nouvelle fenêtre',
   },
 ];
 const closeModal = () => {
@@ -227,8 +244,16 @@ watch(
 </script>
 
 <template>
-  <DsfrHeader :service-title="serviceTitle" :logo-text="logoText" :quick-links="quickLinks" :show-beta="!+runTimeConfig.isProd" home-to="/">
-    <template #mainnav>
+  <DsfrSkipLinks :links="skipLinks" />
+  <DsfrHeader
+    :service-title="serviceTitle"
+    :service-description="serviceDescription"
+    :logo-text="logoText"
+    :quick-links="quickLinks"
+    menu-modal-label="Menu"
+    home-to="/"
+  >
+    <template v-if="navItems.length" #mainnav>
       <DsfrNavigation :nav-items="navItems" />
     </template>
   </DsfrHeader>
@@ -252,7 +277,7 @@ watch(
       </ul>
     </div>
   </div>
-  <main>
+  <main id="main-content" tabindex="-1">
     <div v-if="!+runTimeConfig.isProd" class="fr-container fr-mb-6w">
       <DsfrAlert
         description="Plateforme de développement, les données sont fictives. Si vous souhaitez accéder à la plateforme de production, allez sur https://admin.vigieau.beta.gouv.fr"
@@ -270,7 +295,15 @@ watch(
     Les actions et consultations dans cet espace sont enregistrées pendant deux ans.
     <NuxtLink to="/donnees-personnelles">En savoir plus sur l’utilisation des données</NuxtLink>.
   </p>
-  <DsfrFooter :logo-text="logoText" :mandatory-links="mandatoryLinks" :ecosystem-links="ecosystemLinks" home-link="/arrete-cadre" />
+  <DsfrFooter
+    :logo-text="logoText"
+    :mandatory-links="mandatoryLinks"
+    :ecosystem-links="ecosystemLinks"
+    :desc-text="serviceDescription"
+    home-title="Accueil VigiEau Admin"
+    home-link="/"
+    tabindex="-1"
+  />
   <DsfrModal :opened="modalSchemeOpened" title="Paramètres d'affichage" :actions="modalActions" @close="closeModal">
     <SchemeForm ref="schemeFormRef" />
   </DsfrModal>
@@ -309,7 +342,7 @@ watch(
   }
 }
 
-@media (max-width: 62em) {
+@media (max-width: 61.99em) {
   .fr-header {
     .fr-header__menu-links {
       display: none;

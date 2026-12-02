@@ -1,6 +1,8 @@
 import { useAuthStore } from '~/stores/auth';
 
 export default defineNuxtRouteMiddleware(async (to) => {
+  if (to.meta.publicInformation === true) return true;
+
   const authStore = useAuthStore();
 
   const isAuthenticated = await authStore.isAuthenticated;

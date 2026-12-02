@@ -1,4 +1,4 @@
-/* global beforeEach, cy, describe, it */
+/* global beforeEach, cy, describe, expect, it */
 
 function stubHomeMap() {
   cy.intercept('GET', '**/zones/publication', {
@@ -36,9 +36,14 @@ describe('Test de la home page', () => {
   describe(`Header`, () => {
     it(`Le header doit s'afficher correctement`, () => {
       cy.get('body .fr-header').should('exist');
+      cy.get('.fr-header__service-title').invoke('text').then(text => {
+        expect(text.trim()).to.equal('VigiEau');
+      });
+      cy.get('.fr-header__operator').should('not.exist');
       cy.get('body .fr-header .fr-logo')
-        .should('contain.text', 'République')
-        .and('contain.text', 'Française');
+        .should('contain.text', 'Ministère')
+        .and('contain.text', 'de la Transition')
+        .and('contain.text', 'écologique');
     });
   });
 
@@ -46,11 +51,18 @@ describe('Test de la home page', () => {
     it(`Le footer doit s'afficher correctement`, () => {
       cy.get('body .fr-footer').should('exist');
       cy.get('body .fr-footer .fr-logo')
-        .should('contain.text', 'République')
-        .and('contain.text', 'Française');
-      cy.get('body .fr-footer .fr-footer__content-list')
-        .find('li')
-        .should('have.length', 4);
+        .should('contain.text', 'Ministère')
+        .and('contain.text', 'de la Transition')
+        .and('contain.text', 'écologique');
+      cy.get('.fr-footer img[src="/logo_vigie_eau.svg"]').should('not.exist');
+      cy.get('.fr-footer__content-list a').should(($links) => {
+        expect([...$links].map(link => link.getAttribute('href'))).to.deep.equal([
+          'https://legifrance.gouv.fr',
+          'https://info.gouv.fr',
+          'https://service-public.gouv.fr',
+          'https://data.gouv.fr',
+        ]);
+      });
       cy.get('body .fr-footer .fr-footer__bottom-list')
         .find('li')
         .should('have.length', 4);
