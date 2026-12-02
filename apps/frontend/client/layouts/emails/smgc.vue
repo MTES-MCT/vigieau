@@ -1,53 +1,22 @@
 <script setup lang="ts">
-const logoText = ['Ministère', 'de la transition', 'écologique', 'et de la cohésion', 'des territoires'];
+import { ecosystemLinks, mandatoryLinks, ministryLogoText } from '../../data/institutional-layout';
 const operatorImgSrc: string = '/logo_smgc_veolia.png'
 const operatorImgAlt: string = 'SMGC et Veolia'
 const operatorImgStyle: any = {
   'max-width': '300px'
 };
-const a11yCompliance: string = 'Partiellement conforme';
-const quickLinks: any[] = [];
-const mandatoryLinks: any[] = [{
-  label: `Accessibilité : ${a11yCompliance}`,
-  to: '/accessibilite',
-}, {
-  label: 'Mentions légales',
-  to: '/mentions-legales',
-}, {
-  label: 'Données personnelles',
-  to: '/donnees-personnelles',
-}, {
-  label: 'Cookies',
-  to: '/cookies',
-}];
-const ecosystemLinks: any[] = [
-  {
-    "label": "beta.gouv.fr",
-    "href": "https://beta.gouv.fr"
-  },
-  {
-    "label": "gouvernement.fr",
-    "href": "https://gouvernement.fr"
-  },
-  {
-    "label": "data.gouv.fr",
-    "href": "https://data.gouv.fr"
-  }
-];
 const key = ref(0);
 const runTimeConfig = useRuntimeConfig().public;
 </script>
 
 <template>
-  <DsfrHeader :logo-text="logoText"
+  <DsfrHeader :logo-text="ministryLogoText"
               :operatorImgSrc="operatorImgSrc"
               :operatorImgAlt="operatorImgAlt"
               :operatorImgStyle="operatorImgStyle"
-              :quickLinks="quickLinks"
               :key="key"
               :show-beta="runTimeConfig.domainName !== 'vigieau.gouv.fr' || runTimeConfig.domainProdNotActivated === 'true'"
-              serviceTitle=""
-              serviceDescription="''">
+              service-title="VigiEau">
   </DsfrHeader>
   <div class="fr-mb-8w">
     <div class="fr-container" v-if="runTimeConfig.appEnv !== 'prod'">
@@ -60,7 +29,7 @@ const runTimeConfig = useRuntimeConfig().public;
     </div>
     <slot/>
   </div>
-  <DsfrFooter :logo-text="logoText"
+  <DsfrFooter :logo-text="ministryLogoText"
               :mandatoryLinks="mandatoryLinks"
               :operatorImgSrc="operatorImgSrc"
               :operatorImgAlt="operatorImgAlt"
