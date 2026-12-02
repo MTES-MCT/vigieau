@@ -44,9 +44,10 @@ export function createServiceConsent(browser?: Window) {
   function refresh() {
     if (!topLevel || !browser) return;
     let candidate = decision.value;
+    let stored: string | null = null;
     if (!memoryOnly) {
       try {
-        const stored = browser.localStorage.getItem(storageKey);
+        stored = browser.localStorage.getItem(storageKey);
         candidate = stored ? JSON.parse(stored) : null;
       } catch {
         candidate = null;
@@ -55,6 +56,11 @@ export function createServiceConsent(browser?: Window) {
     const previous = decision.value;
     if (!valid(candidate, Date.now())) {
       decision.value = null;
+      if (stored !== null) {
+        try {
+          if (browser.localStorage.getItem(storageKey) === stored) browser.localStorage.removeItem(storageKey);
+        } catch { /* The browser may only allow reading. */ }
+      }
     } else if (candidate?.savedAt !== previous?.savedAt || services.some(({ id }) => candidate?.choices[id] !== previous?.choices[id])) {
       decision.value = candidate;
     }

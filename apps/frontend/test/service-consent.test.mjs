@@ -54,7 +54,8 @@ for (const [site, factory, services] of [
 
   test(site + ' expires after six calendar months, including at the end of February', t => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 7, 31, 12) });
-    const window = browser();
+    const storage = new Map();
+    const window = browser(storage);
     const consent = factory(window);
     consent.save(yes);
     assert(window.delay > 0 && window.delay <= 2_147_483_647);
@@ -64,6 +65,7 @@ for (const [site, factory, services] of [
     assert(!consent.allowed('sentry'));
     window.wake();
     assert(consent.needsDecision.value);
+    assert.equal(storage.size, 0);
     consent.save({});
     t.mock.timers.setTime(Date.UTC(2028, 0, 1));
     window.document.dispatchEvent(new Event('visibilitychange'));
