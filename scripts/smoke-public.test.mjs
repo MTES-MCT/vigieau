@@ -166,9 +166,18 @@ async function runSmoke({
       );
       return;
     }
-    if (url.pathname === "/search/") {
+    if (
+      url.pathname === "/search" &&
+      url.searchParams.get("index") === "address" &&
+      url.searchParams.get("type") === "housenumber"
+    ) {
       sendJson({
-        features: [{ geometry: { coordinates: [0.1, 0.2] } }],
+        type: "FeatureCollection",
+        features: [{
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [0.0731, 43.2332] },
+          properties: { type: "housenumber", id: "65440_0517_00010", citycode: "65440" },
+        }],
       });
       return;
     }

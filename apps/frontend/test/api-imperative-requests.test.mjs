@@ -51,8 +51,8 @@ for (const [method, args, path] of [
   ['getArretesRestrictions', ['2026-08-01', 'departement=01'], '/arretes_restrictions?date=2026-08-01&departement=01'],
   ['getDepartmentsData', ['2026-08-01', 'departement=01', { publicationId: 'publication-test' }], '/departements?departement=01&date=2026-08-01&publicationId=publication-test'],
   ['getRefData', [], '/data'],
-  ['searchAddresses', ['Paris', true], '/search/?q=Paris&limit=10&type=housenumber'],
-  ['searchAddressByLatlon', ['2.3', '48.8'], '/reverse?lon=2.3&lat=48.8'],
+  ['searchAddresses', ['Paris', true], '/search?q=Paris&limit=10&index=address&type=housenumber'],
+  ['searchAddressByLatlon', ['2.3', '48.8'], '/reverse?lon=2.3&lat=48.8&index=address'],
   ['searchGeoByLatlon', ['2.3', '48.8'], '/communes?lon=2.3&lat=48.8'],
   ['getUserSubscriptions', ['test-token'], '/subscriptions'],
 ]) {
@@ -108,6 +108,8 @@ test('address geocoding preserves ampersands, plus signs and fragments in its qu
     const parsed = new URL(url, 'http://localhost');
     assert.equal(parsed.searchParams.get('q'), address);
     assert.equal(parsed.searchParams.get('limit'), '10');
+    assert.equal(parsed.searchParams.get('index'), 'address');
+    assert.equal(parsed.searchParams.has('type'), false);
     assert.equal(parsed.hash, '');
     return {};
   });

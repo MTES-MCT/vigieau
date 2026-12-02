@@ -59,7 +59,7 @@ function visitSituation() {
     headers: { 'content-type': 'application/javascript' },
     body: '',
   });
-  cy.intercept('GET', '**/search/?q=*', {
+  cy.intercept('GET', '**/search?q=*', {
     statusCode: 200,
     body: {
       type: 'FeatureCollection',

@@ -235,7 +235,10 @@ if (communeResponse.status === 200) {
 const addressResult = await json(
   `${addressApi}/search?q=${encodeURIComponent("10 rue Brauhauban 65000 Tarbes")}&limit=1&index=address&type=housenumber`,
 );
-const coordinates = addressResult?.features?.[0]?.geometry?.coordinates;
+const addressFeature = addressResult?.features?.[0];
+assert.equal(addressFeature?.properties?.type, "housenumber", "Expected a street number in Tarbes");
+assert.equal(addressFeature?.properties?.citycode, "65440", "Expected an address in Tarbes");
+const coordinates = addressFeature?.geometry?.coordinates;
 assert.equal(coordinates?.length, 2, "No precise Tarbes address was resolved");
 const preciseZones = await json(
   `${apiBase}/api/zones?lon=${encodeURIComponent(coordinates[0])}&lat=${encodeURIComponent(coordinates[1])}&commune=65440${publicationQuery}`,

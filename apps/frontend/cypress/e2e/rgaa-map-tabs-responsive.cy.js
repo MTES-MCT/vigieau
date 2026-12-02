@@ -196,7 +196,7 @@ describe('Absence de débordement global à 320 px', () => {
 
   it('conserve l’en-tête de situation dans le viewport', () => {
     cy.viewport(320, 800);
-    cy.intercept('GET', '**/search/?q=*', {
+    cy.intercept('GET', '**/search?q=*', {
       statusCode: 200,
       body: {
         type: 'FeatureCollection',
