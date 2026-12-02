@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ecosystemLinks, mandatoryLinks, ministryLogoText } from '../data/institutional-layout';
+import { ecosystemLinks, ministryLogoText, useFooterLinks } from '../data/institutional-layout';
 import { applyLightTheme } from '../utils/light-theme';
 import {
   ensureButtonAccessibleText,
@@ -132,6 +132,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', trapMenuFocus);
   document.removeEventListener('click', focusMenuAfterOpening, true);
 });
+const mandatoryLinks = useFooterLinks();
 </script>
 
 <template>
@@ -159,6 +160,7 @@ onBeforeUnmount(() => {
       <slot />
     </div>
   </main>
+  <FeedbackForm />
   <DsfrFooter
     :logo-text="ministryLogoText"
     :mandatory-links="mandatoryLinks"

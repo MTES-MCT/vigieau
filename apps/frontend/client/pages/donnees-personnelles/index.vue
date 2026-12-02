@@ -71,6 +71,12 @@ onBeforeUnmount(() => {
         de l’aménagement, du
         logement et de la nature.
       </p>
+      <h2>Services facultatifs</h2>
+      <p>
+        Avec votre consentement, VigiEau utilise Matomo pour mesurer la fréquentation, Sentry pour diagnostiquer les erreurs et les lenteurs
+        et Tally pour afficher un formulaire d’avis à votre demande. Chaque service fait l’objet d’un choix séparé.
+        Vous pouvez retirer votre accord à tout moment depuis <NuxtLink to="/cookies">la page Cookies</NuxtLink>.
+      </p>
       <h2>Pourquoi traitons-nous ces données ?</h2>
       <p>
         {{ appName }} traite des données à caractère personnel pour :

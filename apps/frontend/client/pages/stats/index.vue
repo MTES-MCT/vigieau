@@ -53,6 +53,11 @@ const formatDate = (date: string) => new Intl.DateTimeFormat('fr-FR', { timeZone
         <p v-if="statistics.period">
           Période du {{ formatDate(statistics.period.from) }} au {{ formatDate(statistics.period.to) }}.
         </p>
+        <p class="fr-text--sm">
+          Depuis le 2 décembre 2026, seules les visites, recherches et consultations d’arrêtés des personnes
+          qui acceptent la mesure d’audience sont comptées. Ce changement limite la comparaison avec les
+          périodes précédentes. Les abonnements sont comptés directement dans VigiEau.
+        </p>
         <p v-if="statistics.stale && statistics.lastDataDate" class="fr-highlight">
           Dernières données disponibles : {{ formatDate(statistics.lastDataDate) }}. Les chiffres ci-dessous ne reflètent pas l'activité récente.
         </p>
