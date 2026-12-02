@@ -1,18 +1,18 @@
 interface MatomoTracker {
-  disableCookies(): void;
-  disableQueueRequest(): void;
-  disableCampaignParameters(): void;
-  requireConsent(): void;
-  setConsentGiven(enableCookies: boolean): void;
-  setCustomUrl(url: string): void;
-  setReferrerUrl(url: string): void;
-  trackPageView(title: string): void;
-  trackEvent(category: string, action: string, name: string, value: number): void;
-  trackLink(url: string, type: 'download' | 'link'): void;
+  disableCookies: () => void;
+  disableQueueRequest: () => void;
+  disableCampaignParameters: () => void;
+  requireConsent: () => void;
+  setConsentGiven: (enableCookies: boolean) => void;
+  setCustomUrl: (url: string) => void;
+  setReferrerUrl: (url: string) => void;
+  trackPageView: (title: string) => void;
+  trackEvent: (category: string, action: string, name: string, value: number) => void;
+  trackLink: (url: string, type: 'download' | 'link') => void;
 }
 
 interface TrackerWindow extends Window {
-  Matomo?: { getTracker(endpoint: string, siteId: number): MatomoTracker };
+  Matomo?: { getTracker: (endpoint: string, siteId: number) => MatomoTracker };
 }
 
 export function matomoCollector(environment: string, testCollector: string) {
@@ -29,7 +29,7 @@ export function matomoCollector(environment: string, testCollector: string) {
 export function audiencePagePath(routePattern?: string): string | null {
   if (!routePattern?.startsWith('/') || routePattern.startsWith('//')) return null;
   const path = routePattern.split('/:')[0].replace(/\/+$/, '') || '/';
-  return /^\/(?:[a-z0-9/-]*)$/i.test(path) ? path : null;
+  return /^\/[a-z0-9/-]*$/i.test(path) ? path : null;
 }
 
 const profiles = ['particulier', 'collectivite', 'entreprise', 'exploitation'];

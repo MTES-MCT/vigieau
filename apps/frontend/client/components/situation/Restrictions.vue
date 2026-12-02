@@ -11,13 +11,12 @@ import {
   resolvePublicRestrictionUsages,
 } from '../../utils/restriction-conflicts';
 
-const { $audience } = useNuxtApp();
 const props = defineProps<{
   usages: Usage[];
   zone: Zone;
   profile: string;
 }>();
-
+const { $audience } = useNuxtApp();
 const selectedTagIndex: Ref<number> = ref(0);
 const addressStore = useAddressStore();
 const { address, geo } = storeToRefs(addressStore);

@@ -87,9 +87,9 @@ watch(preferencesOpen, showOrClose, { flush: 'post' });
               <legend class="fr-fieldset__legend">Services facultatifs</legend>
               <div v-for="service in services" :key="service.id" class="fr-fieldset__element">
                 <div class="fr-checkbox-group">
-                  <input :id="'consent-' + service.id" v-model="draft[service.id]" type="checkbox" :aria-describedby="'consent-detail-' + service.id" />
-                  <label class="fr-label" :for="'consent-' + service.id">{{ service.title }}</label>
-                  <p :id="'consent-detail-' + service.id" class="fr-hint-text fr-mt-1v">{{ service.description }}</p>
+                  <input :id="`consent-${  service.id}`" v-model="draft[service.id]" type="checkbox" :aria-describedby="`consent-detail-${  service.id}`" />
+                  <label class="fr-label" :for="`consent-${  service.id}`">{{ service.title }}</label>
+                  <p :id="`consent-detail-${  service.id}`" class="fr-hint-text fr-mt-1v">{{ service.description }}</p>
                 </div>
               </div>
             </fieldset>

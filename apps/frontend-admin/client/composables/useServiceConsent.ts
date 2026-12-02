@@ -3,7 +3,7 @@ import { services } from '../data/optional-services.ts';
 
 export type OptionalService = 'matomo' | 'sentry' | 'tally';
 type Choices = Partial<Record<OptionalService, boolean>>;
-type Decision = { version: 1; savedAt: number; choices: Choices };
+interface Decision { version: 1; savedAt: number; choices: Choices }
 
 const storageKey = 'vigieau:service-consent:v1';
 
