@@ -589,7 +589,7 @@ const mapInitializer = createRetryableInitializer(() => {
     container: mapContainer.value,
     style: `https://openmaptiles.data.gouv.fr/styles/osm-bright/style.json`,
     bounds: initialState,
-    preserveDrawingBuffer: true,
+    canvasContextAttributes: { preserveDrawingBuffer: !props.hideDownloadBtn },
     minZoom: 4,
     maxZoom: 14,
     locale: getFrenchMapLocale(
