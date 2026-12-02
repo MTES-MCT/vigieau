@@ -116,7 +116,6 @@ export default defineNuxtConfig({
       apiGeoUrl: process.env.API_GEO_URL,
       apiSecheresseUrl: process.env.API_SECHERESSE_URL,
       domainName: process.env.DOMAIN_NAME,
-      domainProdNotActivated: process.env.DOMAIN_PROD_NOT_ACTIVATED,
       historicMapManifestUrl: process.env.HISTORIC_MAP_MANIFEST_URL,
       pmtilesUrl: process.env.PMTILES_URL,
       s3vhost: process.env.S3_VHOST,
@@ -129,7 +128,6 @@ export default defineNuxtConfig({
       appName,
       appEnv: process.env.APP_ENV,
       email: 'contact.vigieau@beta.gouv.fr',
-      telephone: '01.40.81.35.14',
     },
   },
 

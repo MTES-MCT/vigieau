@@ -7,8 +7,6 @@ definePageMeta({
 
 const appName = useRuntimeConfig().public.appName;
 const email = useRuntimeConfig().public.email;
-const telephone = useRuntimeConfig().public.telephone;
-const telephoneHref = `tel:${String(telephone).replace(/[^+\d]/g, '')}`;
 useHead({
   title: `Accessibilité - ${useRuntimeConfig().public.appName}`,
 });
@@ -168,9 +166,6 @@ const links: Ref<any[]> = ref([{'to': '/', 'text': 'Accueil'}, {'text': 'Accessi
       <ul>
         <li>
           E-mail : <a :href="`mailto:${email}`">{{ email }}</a>
-        </li>
-        <li>
-          Téléphone : <a :href="telephoneHref">{{ telephone }}</a>
         </li>
       </ul>
       <h2>Voie de recours</h2>
