@@ -15,7 +15,6 @@ const runTimeConfig = useRuntimeConfig().public;
               :operatorImgAlt="operatorImgAlt"
               :operatorImgStyle="operatorImgStyle"
               :key="key"
-              :show-beta="runTimeConfig.domainName !== 'vigieau.gouv.fr' || runTimeConfig.domainProdNotActivated === 'true'"
               service-title="VigiEau">
   </DsfrHeader>
   <div class="fr-mb-8w">

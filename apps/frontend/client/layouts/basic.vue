@@ -142,10 +142,6 @@ onBeforeUnmount(() => {
     :logo-text="ministryLogoText"
     :quick-links="quickLinks"
     menu-modal-label="Menu"
-    :show-beta="
-      runTimeConfig.domainName !== 'vigieau.gouv.fr' ||
-        runTimeConfig.domainProdNotActivated === 'true'
-    "
     service-title="VigiEau"
     :service-description="serviceDescription"
   />
