@@ -117,15 +117,13 @@ describe('Rendu sûr des contenus publics dynamiques', () => {
   it('rend la page Cookies sans paragraphe vide ni liste imbriquée', () => {
     cy.visit('/cookies');
 
-    cy.contains('h1', "Cookies et mesure d'audience").should('be.visible');
+    cy.contains('h1', 'Cookies et services facultatifs').should('be.visible');
     cy.get('main p').each(($paragraph) => {
       expect($paragraph.text().trim()).not.to.equal('');
       expect($paragraph.find('ul, ol')).to.have.length(0);
     });
-    cy.get('main h2').contains("Mesure d'audience")
-      .next('p')
-      .next('ul')
-      .children('li')
-      .should('have.length', 3);
+    cy.get('main dl dt').should('have.length', 3)
+      .and('contain', 'Matomo').and('contain', 'Sentry').and('contain', 'Tally');
+    cy.contains('main p', 'six mois').should('be.visible');
   });
 });

@@ -45,13 +45,18 @@ test('uses the local native dialog implementation for every public modal', async
   const remainingDsfrModals = sources
     .filter(({ source }) => /<DsfrModal\b/.test(source))
     .map(({ name }) => name);
-  const accessibleModalCount = sources.reduce(
-    (count, { source }) => count + (source.match(/<AccessibleModal\b/g) ?? []).length,
-    0,
-  );
-
+  const dialogSources = sources.filter(({ source }) => /<AccessibleModal\b/.test(source)).map(({ name }) => name).sort();
   assert.deepEqual(remainingDsfrModals, []);
-  assert.equal(accessibleModalCount, 7);
+  assert.deepEqual(dialogSources, [
+    'components/FeedbackForm.vue',
+    'components/carte/Map.vue',
+    'components/mixins/ConfirmationModal.vue',
+    'components/mixins/Search.vue',
+    'components/situation/RestrictionCard.vue',
+    'components/situation/Status.vue',
+    'pages/abonnements/index.vue',
+    'pages/abonnements/nouveau.vue',
+  ]);
   assert.doesNotMatch(searchAddressSource, /DsfrModal|AccessibleModal|modalOpened/);
   assert.match(accessibleModalSource, /<dialog[\s\S]*?data-accessible-modal/);
   assert.match(accessibleModalSource, /dialog\.showModal\(\)/);

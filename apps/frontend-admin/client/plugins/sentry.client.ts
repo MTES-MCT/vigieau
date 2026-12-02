@@ -1,62 +1,18 @@
-import * as Sentry from '@sentry/vue';
-
-type SentryInitOptions = Parameters<typeof Sentry.init>[0] & {
-  enableLogs?: boolean;
-  profilesSampleRate?: number;
-};
-
-const toTrimmedString = (value: unknown) => {
-  if (value === undefined || value === null) {
-    return '';
-  }
-
-  return String(value).trim();
-};
-
-const toNumber = (value: unknown, fallback: number): number => {
-  const stringValue = toTrimmedString(value);
-  if (!stringValue) {
-    return fallback;
-  }
-
-  const parsed = Number(stringValue);
-  return Number.isFinite(parsed) ? parsed : fallback;
-};
-
-const toBoolean = (value: unknown): boolean => toTrimmedString(value).toLowerCase() === 'true';
+import { useServiceConsent } from '../composables/useServiceConsent';
+import { startSentryDiagnostics } from '../../../../global_shared/browser/sentry-diagnostics.mjs';
 
 export default defineNuxtPlugin((nuxtApp) => {
-  const runtimeConfig = useRuntimeConfig();
-  const sentryDsn = toTrimmedString(runtimeConfig.public.sentryDsn);
+  const config = useRuntimeConfig().public;
+  if (!String(config.sentryDsn || '').trim()) return;
 
-  if (!sentryDsn) {
-    return;
-  }
-
-  const router = useRouter();
-  const tracesSampleRate = toNumber(runtimeConfig.public.sentryTracesSampleRate, 0.1);
-  const profilesSampleRate = toNumber(runtimeConfig.public.sentryProfilesSampleRate, 0);
-  const integrations: any[] = [];
-
-  const browserTracingIntegration = (Sentry as any).browserTracingIntegration;
-  if (typeof browserTracingIntegration === 'function') {
-    integrations.push(browserTracingIntegration({ router }));
-  }
-
-  const browserProfilingIntegration = (Sentry as any).browserProfilingIntegration;
-  if (profilesSampleRate > 0 && typeof browserProfilingIntegration === 'function') {
-    integrations.push(browserProfilingIntegration());
-  }
-
-  Sentry.init({
-    app: nuxtApp.vueApp,
-    dsn: sentryDsn,
-    release: toTrimmedString(runtimeConfig.public.sentryRelease) || undefined,
-    environment: toTrimmedString(runtimeConfig.public.sentryEnv) || toTrimmedString(runtimeConfig.public.appEnv) || 'local',
-    integrations,
-    enableLogs: true,
-    tracesSampleRate,
-    profilesSampleRate,
-    sendDefaultPii: toBoolean(runtimeConfig.public.sentrySendDefaultPii),
-  } as SentryInitOptions);
+  const { allowed } = useServiceConsent();
+  watch(() => allowed('sentry'), async (enabled, previous, onCleanup) => {
+    if (!enabled) return;
+    let cancelled = false;
+    let stop: (() => void) | undefined;
+    onCleanup(() => { cancelled = true; stop?.(); });
+    const sdk = await import('@sentry/vue');
+    if (cancelled || !allowed('sentry')) return;
+    stop = startSentryDiagnostics({ sdk, nuxtApp, config, allowed: () => allowed('sentry'), initialLoad: previous === undefined });
+  }, { immediate: true, flush: 'sync' });
 });
