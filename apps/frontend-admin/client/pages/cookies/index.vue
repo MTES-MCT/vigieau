@@ -5,12 +5,24 @@ definePageMeta({
 });
 
 useHead({ title: `Cookies - ${useRuntimeConfig().public.appName}` });
+const { topLevel, openPreferences } = useServiceConsent();
 const links = [{ to: '/', text: 'Accueil' }, { text: 'Cookies' }];
 </script>
 
 <template>
   <DsfrBreadcrumb :links="links" />
   <h1>Cookies et stockage local</h1>
+  <h2>Diagnostic technique facultatif</h2>
+  <p>
+    Avec votre accord, Sentry transmet le type d’erreur, son emplacement dans le code, la version de l’application et son environnement
+    pour aider l’équipe à résoudre le problème. Sentry mesure aussi des durées de chargement et de navigation sur un échantillon
+    de visites. Vous pouvez utiliser VigiEau Admin quel que soit votre choix.
+  </p>
+  <p>
+    Votre accord ou votre refus est conservé pendant six mois dans le stockage local de ce navigateur.
+    Vous pouvez le modifier à tout moment ou supprimer les données du site pour que le choix vous soit à nouveau proposé.
+  </p>
+  <button v-if="topLevel" type="button" class="fr-btn fr-mb-3w" @click="openPreferences()">Gérer mes cookies</button>
   <h2>Connexion à VigiEau Admin</h2>
   <p>
     Lorsque vous vous connectez avec ProConnect, VigiEau Admin utilise le cookie <code>regleau_session</code> pour garder votre session
