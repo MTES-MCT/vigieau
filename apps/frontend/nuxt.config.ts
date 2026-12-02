@@ -117,7 +117,7 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     public: {
-      apiAdresseUrl: process.env.API_ADRESSE_URL,
+      apiAdresseUrl: process.env.API_ADRESSE_URL || 'https://data.geopf.fr/geocodage',
       apiGeoUrl: process.env.API_GEO_URL,
       apiSecheresseUrl: preprodAuthEnabled ? '/api' : process.env.API_SECHERESSE_URL,
       preprodAuthEnabled,

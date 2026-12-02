@@ -25,10 +25,10 @@ export interface ZonePublicationPin {
 const index = {
   searchAddresses(addressQuery: string, exactAddress = false): Promise<any> {
     const runtimeConfig = useRuntimeConfig();
-    const params = new URLSearchParams({ q: addressQuery, limit: '10' });
+    const params = new URLSearchParams({ q: addressQuery, limit: '10', index: 'address' });
     if (exactAddress) params.set('type', 'housenumber');
     return fetchAsRefResponse(() => $fetch(
-      `/search/?${params.toString()}`,
+      `/search?${params.toString()}`,
       {
         method: 'GET',
         baseURL: runtimeConfig.public.apiAdresseUrl,
@@ -39,7 +39,7 @@ const index = {
 
   searchAddressByLatlon(lon: string, lat: string): Promise<any> {
     const runtimeConfig = useRuntimeConfig();
-    return fetchAsRefResponse(() => $fetch(`/reverse?lon=${lon}&lat=${lat}`, {
+    return fetchAsRefResponse(() => $fetch(`/reverse?lon=${lon}&lat=${lat}&index=address`, {
       method: 'GET',
       baseURL: runtimeConfig.public.apiAdresseUrl,
     }));
