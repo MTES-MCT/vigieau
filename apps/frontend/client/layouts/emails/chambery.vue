@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ecosystemLinks, mandatoryLinks, ministryLogoText } from '../../data/institutional-layout';
+import { ecosystemLinks, ministryLogoText, useFooterLinks } from '../../data/institutional-layout';
 const operatorImgSrc: string = '/logo_grand_chambery.svg'
 const operatorImgAlt: string = 'Grand Chambéry'
 const operatorImgStyle: any = {
@@ -7,6 +7,7 @@ const operatorImgStyle: any = {
 };
 const key = ref(0);
 const runTimeConfig = useRuntimeConfig().public;
+const mandatoryLinks = useFooterLinks();
 </script>
 
 <template>

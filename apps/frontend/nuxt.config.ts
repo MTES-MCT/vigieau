@@ -46,6 +46,7 @@ export default defineNuxtConfig({
       title: appName,
       meta: [
         { charset: 'utf-8' },
+        { name: 'referrer', content: 'strict-origin' },
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
         {
           name: 'description',
@@ -72,13 +73,6 @@ export default defineNuxtConfig({
       htmlAttrs: {
         lang: 'fr',
       },
-      script: [
-        {
-          src: 'https://tally.so/widgets/embed.js',
-          async: true,
-          defer: true,
-        },
-      ],
     },
   },
 
@@ -127,6 +121,7 @@ export default defineNuxtConfig({
       sentrySendDefaultPii: process.env.SENTRY_SEND_DEFAULT_PII || 'false',
       appName,
       appEnv: process.env.APP_ENV,
+      matomoTestCollector: process.env.MATOMO_TEST_COLLECTOR || '',
       email: 'contact.vigieau@beta.gouv.fr',
     },
   },

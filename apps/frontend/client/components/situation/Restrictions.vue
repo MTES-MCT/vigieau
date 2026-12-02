@@ -16,7 +16,7 @@ const props = defineProps<{
   zone: Zone;
   profile: string;
 }>();
-
+const { $audience } = useNuxtApp();
 const selectedTagIndex: Ref<number> = ref(0);
 const addressStore = useAddressStore();
 const { address, geo } = storeToRefs(addressStore);
@@ -304,7 +304,7 @@ watch(
             Pour plus d'informations, merci de consulter l'<a
               class="fr-link"
               :href="zone.arrete.cheminFichier"
-              onclick="window._paq.push(['trackEvent', 'TELECHARGEMENT ARRETE', 'PROFIL', 'particulier', 1])"
+              @click="$audience?.trackOrder(false, profile)"
               target="_blank"
               title="Consulter l'arrêté de restriction PDF (nouvelle fenêtre)"
               rel="noopener"
@@ -314,7 +314,7 @@ watch(
             et l'<a
               class="fr-link"
               :href="zone.arrete.cheminFichierArreteCadre"
-              onclick="window._paq.push(['trackEvent', 'TELECHARGEMENT ARRETE CADRE', 'PROFIL', 'particulier', 1])"
+              @click="$audience?.trackOrder(true, profile)"
               target="_blank"
               title="Consulter l'arrêté cadre PDF (nouvelle fenêtre)"
               rel="noopener"

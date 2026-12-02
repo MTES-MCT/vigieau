@@ -75,7 +75,7 @@ describe('Rendu sûr des contenus publics dynamiques', () => {
     });
   });
 
-  it('annonce un désabonnement réussi et focalise la liste mise à jour', () => {
+  it('annonce un désabonnement réussi et focalise le message de confirmation', () => {
     cy.intercept('GET', '**/subscriptions', {
       statusCode: 200,
       body: [
@@ -107,9 +107,9 @@ describe('Rendu sûr des contenus publics dynamiques', () => {
     cy.wait('@unsubscribe');
 
     cy.get('dialog[open]').should('not.exist');
-    cy.get('#subscriptions-heading').should('be.focused');
     cy.get('#unsubscribe-status')
-      .should('contain.text', 'Désabonnement de l’adresse effectué');
+      .should('be.focused')
+      .and('contain.text', 'Désabonnement de l’adresse effectué');
     cy.contains('.eau-card__title', 'Paris 7e').should('not.exist');
     cy.contains('.eau-card__title', 'Lyon 2e').should('be.visible');
   });
@@ -117,15 +117,13 @@ describe('Rendu sûr des contenus publics dynamiques', () => {
   it('rend la page Cookies sans paragraphe vide ni liste imbriquée', () => {
     cy.visit('/cookies');
 
-    cy.contains('h1', "Cookies et mesure d'audience").should('be.visible');
+    cy.contains('h1', 'Cookies et services facultatifs').should('be.visible');
     cy.get('main p').each(($paragraph) => {
       expect($paragraph.text().trim()).not.to.equal('');
       expect($paragraph.find('ul, ol')).to.have.length(0);
     });
-    cy.get('main h2').contains("Mesure d'audience")
-      .next('p')
-      .next('ul')
-      .children('li')
-      .should('have.length', 3);
+    cy.get('main dl dt').should('have.length', 3)
+      .and('contain', 'Matomo').and('contain', 'Sentry').and('contain', 'Tally');
+    cy.contains('main p', 'six mois').should('be.visible');
   });
 });

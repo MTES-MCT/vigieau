@@ -128,6 +128,7 @@ const loadNavItems = async () => {
   }
   navItems.value = links;
 };
+const { topLevel, openPreferences } = useServiceConsent();
 const mandatoryLinks: any[] = [
   {
     label: `Accessibilité : ${a11yCompliance}`,
@@ -142,6 +143,7 @@ const mandatoryLinks: any[] = [
     to: '/donnees-personnelles',
   },
   { label: 'Cookies', to: '/cookies' },
+  ...(topLevel ? [{ label: 'Gérer mes cookies', button: true, onClick: () => openPreferences() }] : []),
 ];
 const ecosystemLinks = [
   {

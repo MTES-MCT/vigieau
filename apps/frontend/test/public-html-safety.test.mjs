@@ -70,9 +70,9 @@ test('keeps the cookies page paragraphs and lists structurally separate', async 
     'utf8',
   );
 
-  assert.doesNotMatch(source, /<p\b[^>]*>(?:(?!<\/p>)[\s\S])*<ul\b/);
+  assert.doesNotMatch(source, /<p\b[^>]*>(?:(?!<\/p>)[\s\S])*<(?:ul|ol|dl)\b/);
   assert.doesNotMatch(source, /<br\b/i);
-  assert.match(source, /<ul>[\s\S]*?<li>[\s\S]*?<\/li>[\s\S]*?<\/ul>/);
+  assert.match(source, /<dl>[\s\S]*?<dt\b[^>]*>[^<]+<\/dt>[\s\S]*?<dd\b[^>]*>[^<]+<\/dd>[\s\S]*?<\/dl>/);
 });
 
 test('keeps block content out of every public Vue paragraph', async () => {

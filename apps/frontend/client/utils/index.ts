@@ -17,6 +17,7 @@ import type { RestrictionPopupEmptyState } from './map-popup-content';
 import { openAccessibleTallyPopup } from './tally-popup';
 import { getHttpErrorStatus, isZoneRestrictionsConflict } from './zone-publication';
 import { buildSituationQuery } from './situation-link';
+import { getDepartmentCodeFromCommune } from './zone-availability';
 
 const alphanumBase = 'abcdefghijklmnopqrstuvwyz0123456789';
 // We need to duplicate the base string to have a longer string
@@ -164,32 +165,16 @@ const index = {
 
     if (loadingRestrictions) loadingRestrictions.value = true;
 
+    const cityCode = address?.properties.citycode ?? geo?.code;
+    tryUseNuxtApp()?.$audience?.trackSearch(
+      cityCode,
+      address ? getDepartmentCodeFromCommune(cityCode) : geo?.codeDepartement,
+      profile,
+    );
+
     const { data, error } = address
       ? await api.searchZonesByAdress(address, publicationPin)
       : await api.searchZonesByGeo(geo, publicationPin);
-
-    // STATS MATOMO
-    try {
-      window._paq.push([
-        'trackEvent',
-        'API CALL',
-        'CODE INSEE',
-        address ? address.properties.citycode : geo?.code,
-        1,
-      ]);
-      window._paq.push([
-        'trackEvent',
-        'API CALL',
-        'CODE DEPARTEMENT',
-        address
-          ? address.properties.citycode >= '97'
-            ? address.properties.citycode.slice(0, 3)
-            : address.properties.citycode.slice(0, 2)
-          : geo.codeDepartement,
-        1,
-      ]);
-      window._paq.push(['trackEvent', 'API CALL', 'PROFIL', profile, 1]);
-    } catch {}
 
     if (loadingRestrictions) loadingRestrictions.value = false;
 

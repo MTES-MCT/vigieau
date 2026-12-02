@@ -28,6 +28,12 @@ const links: Ref<any[]> = ref([{ to: '/', text: 'Accueil' }, { text: 'Données p
       Le responsable de l’utilisation des données est la DGALN, représentée par M. Philippe Mazenc, directeur général de l’aménagement, du
       logement et de la nature.
     </p>
+    <h2>Diagnostic technique facultatif</h2>
+    <p>
+      Avec votre consentement, VigiEau Admin utilise Sentry pour diagnostiquer les erreurs et les lenteurs.
+      Vous pouvez retirer votre accord à tout moment depuis <NuxtLink to="/cookies">la page Cookies</NuxtLink>.
+      Ces signalements sont distincts du journal des opérations des agents.
+    </p>
     <h2>Pourquoi traitons-nous ces données ?</h2>
     <div class="fr-mb-2w">
       {{ appName }} traite des données à caractère personnel pour :<br />
