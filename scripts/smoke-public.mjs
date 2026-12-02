@@ -15,7 +15,7 @@ const frontBase = (
   process.env.VIGIEAU_FRONT_URL || "https://vigieau.gouv.fr"
 ).replace(/\/+$/, "");
 const addressApi = (
-  process.env.VIGIEAU_ADDRESS_API_URL || "https://api-adresse.data.gouv.fr"
+  process.env.VIGIEAU_ADDRESS_API_URL || "https://data.geopf.fr/geocodage"
 ).replace(/\/+$/, "");
 const timeoutMs = Number(process.env.VIGIEAU_SMOKE_TIMEOUT_MS || 15_000);
 const minimumZoneCount = Number(process.env.VIGIEAU_MIN_ZONE_COUNT || 1);
@@ -233,7 +233,7 @@ if (communeResponse.status === 200) {
 }
 
 const addressResult = await json(
-  `${addressApi}/search/?q=${encodeURIComponent("10 rue Brauhauban 65000 Tarbes")}&limit=1&type=housenumber`,
+  `${addressApi}/search?q=${encodeURIComponent("10 rue Brauhauban 65000 Tarbes")}&limit=1&index=address&type=housenumber`,
 );
 const coordinates = addressResult?.features?.[0]?.geometry?.coordinates;
 assert.equal(coordinates?.length, 2, "No precise Tarbes address was resolved");
