@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ecosystemLinks, mandatoryLinks, ministryLogoText } from '../../data/institutional-layout';
+import { ecosystemLinks, useFooterLinks, ministryLogoText } from '../../data/institutional-layout';
 const operatorImgSrc: string = '/logo_smgc_veolia.png'
 const operatorImgAlt: string = 'SMGC et Veolia'
 const operatorImgStyle: any = {
@@ -7,6 +7,7 @@ const operatorImgStyle: any = {
 };
 const key = ref(0);
 const runTimeConfig = useRuntimeConfig().public;
+const mandatoryLinks = useFooterLinks();
 </script>
 
 <template>

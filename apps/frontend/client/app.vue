@@ -110,6 +110,7 @@ onUnmounted(() => {
     >
       {{ routeAnnouncement }}
     </div>
+    <ServiceConsent :standalone-map="route.path.replace(/\/$/, '') === '/carte'" />
     <NuxtLayout>
       <NuxtPage />
     </NuxtLayout>

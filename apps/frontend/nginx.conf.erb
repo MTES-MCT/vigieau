@@ -41,6 +41,30 @@ location ^~ /api/ {
 }
 <% end %>
 
+<% if preprod_auth_enabled && ENV['MATOMO_TEST_COLLECTOR'] == '/__consent-test/matomo/' %>
+# Only the public tracker library is fetched. No browser headers or query are forwarded.
+location = /__consent-test/matomo/matomo.js {
+    proxy_pass https://stats.beta.gouv.fr/matomo.js?;
+    proxy_ssl_server_name on;
+    proxy_ssl_name stats.beta.gouv.fr;
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 3;
+    proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+    proxy_pass_request_headers off;
+    proxy_set_header Host stats.beta.gouv.fr;
+    proxy_hide_header Set-Cookie;
+}
+location = /__consent-test/matomo/matomo.php {
+    access_log off;
+    try_files /__no_test_collector_file__ @vigieau_matomo_test_response;
+}
+location @vigieau_matomo_test_response {
+    access_log off;
+    add_header Cache-Control no-store always;
+    return 204;
+}
+<% end %>
+
 location ~* \.map(?:\.(?:gz|br))?$ {
     return 404;
 }

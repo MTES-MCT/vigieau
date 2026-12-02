@@ -1,6 +1,8 @@
+import { useServiceConsent } from '../composables/useServiceConsent';
+
 export const ministryLogoText = ['Ministère', 'de la Transition', 'écologique'];
 
-export const mandatoryLinks = [
+const mandatoryLinks = [
   {
     label: 'Accessibilité : Partiellement conforme',
     to: '/accessibilite',
@@ -18,6 +20,12 @@ export const mandatoryLinks = [
     to: '/cookies',
   },
 ];
+export function useFooterLinks() {
+  const { topLevel, openPreferences } = useServiceConsent();
+  return topLevel
+    ? [...mandatoryLinks, { label: 'Gérer mes cookies', button: true, onClick: () => openPreferences() }]
+    : mandatoryLinks;
+}
 export const ecosystemLinks = [
   {
     label: 'legifrance.gouv.fr',
