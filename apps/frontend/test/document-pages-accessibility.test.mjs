@@ -110,11 +110,18 @@ test('replaces obsolete FAQ documents with named official HTML sources', () => {
   };
 
   const restrictionsUrl = 'https://www.ecologie.gouv.fr/politiques-publiques/origine-gestion-secheresse';
+  const guideUrl = 'https://www.ecologie.gouv.fr/presse/guide-secheresse-mise-oeuvre-mesures-restriction-usages-leau-periode-secheresse';
   const orsecUrl = 'https://www.legifrance.gouv.fr/circulaire/id/42547';
-  const restrictionsLink = findAnswer('Puis-je arroser mon jardin')
-    .querySelector(`a[href="${restrictionsUrl}"]`);
-  assert.ok(restrictionsLink);
-  assert.match(restrictionsLink.textContent, /page officielle.*mesures de restriction/i);
+  const domesticUses = findAnswer('Puis-je arroser mon jardin');
+  assert.equal(domesticUses.querySelectorAll('a').length, 2);
+  for (const [url, label] of [
+    [restrictionsUrl, 'Comprendre les mesures de restriction en période de sécheresse'],
+    [guideUrl, 'Consulter le guide national sur les restrictions d’eau, mis à jour en juillet 2026'],
+  ]) {
+    const link = domesticUses.querySelector(`a[href="${url}"]`);
+    assert.ok(link, url);
+    assert.equal(link.textContent.trim(), label);
+  }
 
   for (const questionStart of [
     'En cas de sécheresse, est-ce que les hôpitaux',
@@ -128,7 +135,7 @@ test('replaces obsolete FAQ documents with named official HTML sources', () => {
     );
   }
 
-  for (const href of [restrictionsUrl, orsecUrl]) {
+  for (const href of [restrictionsUrl, guideUrl, orsecUrl]) {
     const url = new URL(href);
     assert.equal(url.protocol, 'https:');
     assert.doesNotMatch(url.pathname, /\.pdf$/i);
