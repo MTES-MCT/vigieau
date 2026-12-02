@@ -227,7 +227,7 @@ watch(
 </script>
 
 <template>
-  <DsfrHeader :service-title="serviceTitle" :logo-text="logoText" :quick-links="quickLinks" :show-beta="!+runTimeConfig.isProd" home-to="/">
+  <DsfrHeader :service-title="serviceTitle" :logo-text="logoText" :quick-links="quickLinks" home-to="/">
     <template #mainnav>
       <DsfrNavigation :nav-items="navItems" />
     </template>
