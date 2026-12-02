@@ -250,7 +250,6 @@ watch(
     :service-description="serviceDescription"
     :logo-text="logoText"
     :quick-links="quickLinks"
-    :show-beta="!+runTimeConfig.isProd"
     menu-modal-label="Menu"
     home-to="/"
   >
