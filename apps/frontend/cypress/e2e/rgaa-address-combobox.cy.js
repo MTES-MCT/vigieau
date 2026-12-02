@@ -32,7 +32,7 @@ const combobox = () => cy.get(
 );
 
 function stubAddressSearch(handler) {
-  cy.intercept('GET', '**/search/?q=*', handler).as('addressSearch');
+  cy.intercept('GET', '**/search?q=*', handler).as('addressSearch');
 }
 
 function assertInputKeepsFocus() {
@@ -337,7 +337,7 @@ describe('Combobox d’adresse accessible', () => {
 
 describe('Géolocalisation accessible', () => {
   it('annonce le succès et replace le focus dans le champ', () => {
-    cy.intercept('GET', '**/search/?q=*').as('unexpectedAddressSearch');
+    cy.intercept('GET', '**/search?q=*').as('unexpectedAddressSearch');
     cy.intercept('GET', '**/communes?lon=*&lat=*', {
       statusCode: 200,
       body: [{

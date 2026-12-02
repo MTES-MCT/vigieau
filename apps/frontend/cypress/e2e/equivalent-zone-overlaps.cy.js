@@ -51,7 +51,7 @@ describe('Conflits explicites de l’API V1 de repli', () => {
   for (const width of [390, 1280]) {
     it(`distingue une commune à préciser d’un conflit de restrictions (${width}px)`, () => {
       cy.viewport(width, 850);
-      cy.intercept('GET', '**/search/?q=*', {
+      cy.intercept('GET', '**/search?q=*', {
         statusCode: 200,
         body: { type: 'FeatureCollection', features: [addressFeature] },
       }).as('addressSearch');
@@ -106,7 +106,7 @@ describe('Consultation des zones équivalentes avec identifiants numériques', (
   for (const useV2 of [true, false]) {
     it(`permet de choisir et changer de ressource avec la réponse ${useV2 ? 'V2' : 'V1 de repli'}`, () => {
       cy.viewport(320, 800);
-      cy.intercept('GET', '**/search/?q=*', {
+      cy.intercept('GET', '**/search?q=*', {
         statusCode: 200,
         body: { type: 'FeatureCollection', features: [addressFeature] },
       }).as('addressSearch');
@@ -177,7 +177,7 @@ describe('Consultation des zones équivalentes avec identifiants numériques', (
 
 describe('Disponibilite des restrictions par ressource', () => {
   const stubPartialAvailability = (municipal = false) => {
-    cy.intercept('GET', '**/search/?q=*', {
+    cy.intercept('GET', '**/search?q=*', {
       body: { type: 'FeatureCollection', features: [addressFeature] },
     });
     cy.intercept('GET', '**/zones/publication', {

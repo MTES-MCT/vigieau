@@ -32,7 +32,7 @@ Ce service expose plusieurs points d’entrée d’API dont la liste suivante es
 
 La localisation peut se faire à la coordonnée géographique ou au code commune (INSEE).
 
-Pour obtenir des coordonnées à partir d’une adresse ou d’un nom de lieu-dit ou d’une commune, nous recommandons d’utiliser l’[API Adresse](https://adresse.data.gouv.fr/api-doc/adresse).
+Pour obtenir des coordonnées à partir d’une adresse ou d’un nom de lieu-dit ou d’une commune, nous recommandons d’utiliser l’[API de géocodage de la Géoplateforme](https://cartes.gouv.fr/aide/fr/guides-utilisateur/utiliser-les-services-de-la-geoplateforme/geocodage/).
 
 Pour recherche une commune par auto-complétion ou à partir d’un code postal, nous recommandons d’utiliser l’[API Géo Découpage administratif](https://geo.api.gouv.fr/decoupage-administratif/communes).
 

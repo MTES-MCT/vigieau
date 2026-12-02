@@ -1,7 +1,8 @@
 Cypress.Commands.add('searchAddress', () => {
   cy.intercept({
     method: 'GET',
-    url: 'https://api-adresse.data.gouv.fr/search/?q=*',
+    pathname: '**/search',
+    query: { index: 'address' },
   }).as('addressSearch');
   cy.get('[data-cy=AddressSearchInput]').should('exist');
   cy.get('[data-cy=AddressSearchInput] input').clear();

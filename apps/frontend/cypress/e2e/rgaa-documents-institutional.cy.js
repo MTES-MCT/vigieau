@@ -238,7 +238,7 @@ describe('Documents et pages institutionnelles accessibles', () => {
   });
 
   it('propose une alternative quand la situation contient un arrêté', () => {
-    cy.intercept('GET', '**/search/?q=*', {
+    cy.intercept('GET', '**/search?q=*', {
       statusCode: 200,
       body: {
         type: 'FeatureCollection',

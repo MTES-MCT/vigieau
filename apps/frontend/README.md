@@ -22,7 +22,7 @@ et la [documentation de VueDsfr](https://vue-dsfr.netlify.app).
 cp env.example .env
 ```
 
-Doc [API Adresse](https://adresse.data.gouv.fr/api-doc/adresse)
+La recherche d’adresses et le géocodage inverse utilisent l’index `address` de la Géoplateforme. `API_ADRESSE_URL` permet de remplacer son URL de base. [Documentation du géocodage IGN](https://cartes.gouv.fr/aide/fr/guides-utilisateur/utiliser-les-services-de-la-geoplateforme/geocodage/)
 
 Doc [API Geo](https://geo.api.gouv.fr/decoupage-administratif)
 

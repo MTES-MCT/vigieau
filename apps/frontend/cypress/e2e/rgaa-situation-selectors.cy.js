@@ -54,7 +54,7 @@ const selectIds = [
 
 function visitSituationWithTwoZones(viewportWidth) {
   cy.viewport(viewportWidth, 800);
-  cy.intercept('GET', '**/search/?q=*', {
+  cy.intercept('GET', '**/search?q=*', {
     statusCode: 200,
     body: {
       type: 'FeatureCollection',

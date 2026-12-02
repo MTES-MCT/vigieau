@@ -59,7 +59,7 @@ export function situationZone({
 }
 
 export function stubSituationApis(zone) {
-  cy.intercept('GET', '**/search/?q=*', {
+  cy.intercept('GET', '**/search?q=*', {
     statusCode: 200,
     body: {
       type: 'FeatureCollection',
