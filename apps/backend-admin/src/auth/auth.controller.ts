@@ -1,7 +1,14 @@
-import { Controller, Get, Req, Res, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Req,
+  Res,
+  UseFilters,
+  UseGuards,
+} from '@nestjs/common';
 import { Response } from 'express';
 
-import { LoginGuard } from './login.guard';
+import { LoginFailureFilter, LoginGuard } from './login.guard';
 import { Issuer } from 'openid-client';
 import { ConfigService } from '@nestjs/config';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -11,6 +18,7 @@ import { DevGuard } from '../core/guards/dev.guard';
 import { setAuditActor } from '../audit/audit-context';
 
 @Controller('auth')
+@UseFilters(LoginFailureFilter)
 @ApiTags('Authentification')
 export class AuthController {
   constructor(
