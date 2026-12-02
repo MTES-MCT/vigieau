@@ -110,7 +110,7 @@ onMounted(() => {
     container: mapContainer.value,
     style: `https://openmaptiles.data.gouv.fr/styles/osm-bright/style.json`,
     bounds: initialState,
-    preserveDrawingBuffer: true,
+    canvasContextAttributes: { preserveDrawingBuffer: true },
     locale: getFrenchMapLocale(
       'Carte interactive de l’intensité des sécheresses passées',
     ),
