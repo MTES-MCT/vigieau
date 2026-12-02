@@ -22,6 +22,14 @@ import {
   withAuditContext,
 } from '../audit/audit-context';
 
+function signingAlgorithm(config: ConfigService, name: string): string {
+  const algorithm = config.get<string>(name) ?? 'HS256';
+  if (!['HS256', 'ES256', 'RS256'].includes(algorithm)) {
+    throw new Error(`Unsupported ProConnect signing algorithm for ${name}`);
+  }
+  return algorithm;
+}
+
 export const buildOpenIdClient = async (configService: ConfigService) => {
   const issuerUrl = configService.get<string>(
     'OAUTH2_CLIENT_PROVIDER_OIDC_ISSUER',
@@ -38,8 +46,14 @@ export const buildOpenIdClient = async (configService: ConfigService) => {
     ),
     acr_values: trustIssuer.acr_values_supported,
     response_type: 'code',
-    userinfo_signed_response_alg: 'HS256',
-    id_token_signed_response_alg: 'HS256',
+    userinfo_signed_response_alg: signingAlgorithm(
+      configService,
+      'OAUTH2_CLIENT_REGISTRATION_LOGIN_USERINFO_SIGNING_ALG',
+    ),
+    id_token_signed_response_alg: signingAlgorithm(
+      configService,
+      'OAUTH2_CLIENT_REGISTRATION_LOGIN_ID_TOKEN_SIGNING_ALG',
+    ),
   });
   return client;
 };
