@@ -8,7 +8,10 @@ const api = useApi();
 const userSelected = ref(null);
 const userList = ref([]);
 const route = useRoute();
-const isError = !!route.query.error;
+const loginError = computed(() => route.query.error);
+const loginErrorMessage = computed(() => loginError.value === 'proconnect'
+  ? 'La connexion avec ProConnect n’a pas abouti. Cliquez sur « S’identifier avec ProConnect » pour recommencer.'
+  : 'Votre identité ProConnect ne dispose pas d’un accès à VigiEau Admin. Contactez le support si vous pensez qu’il s’agit d’une erreur.');
 const { data, error: _error } = await api.user.listDev();
 if (data.value) {
   userList.value = data.value.map((user: any) => {
@@ -39,11 +42,11 @@ const loginDev = () => {
     <div class="fr-grid-row fr-grid-row-gutters fr-grid-row--center">
       <div class="fr-col-12 fr-col-md-9 fr-col-lg-8">
         <DsfrAlert
-          v-if="isError"
+          v-if="loginError"
           class="fr-mb-2w"
           type="error"
           title="La connexion a échoué"
-          description="Il semblerait que vous n'ayez pas les droits pour accéder à cette application. Veuillez contacter le support si vous pensez que c'est une erreur."
+          :description="loginErrorMessage"
           :small="false"
         />
         <h1>Connexion à {{ runTimeConfig.appName }}</h1>
