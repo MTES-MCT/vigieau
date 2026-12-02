@@ -3,6 +3,7 @@ import type { Ref } from 'vue';
 
 definePageMeta({
   layout: 'basic',
+  publicInformation: true,
 });
 
 const appName = useRuntimeConfig().public.appName;

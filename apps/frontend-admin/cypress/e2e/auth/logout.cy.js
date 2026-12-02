@@ -9,7 +9,7 @@ describe('Test du logout', () => {
     cy.visit('/');
     cy.location('pathname').should('equal', '/connexion');
     cy.get('header.fr-header').should('exist');
-    cy.get('header.fr-header nav').should('not.be.visible');
+    cy.get('header.fr-header nav:visible').should('not.exist');
     cy.get('header.fr-header a[href="/arrete-cadre"]').should('not.exist');
     cy.get('header.fr-header a[href="/arrete-restriction"]').should('not.exist');
   });
