@@ -191,10 +191,6 @@ onBeforeUnmount(() => {
     :operator-img-style="operatorImgStyle"
     :quick-links="quickLinks"
     menu-modal-label="Menu"
-    :show-beta="
-      runTimeConfig.domainName !== 'vigieau.gouv.fr' ||
-        runTimeConfig.domainProdNotActivated === 'true'
-    "
     :service-title="runTimeConfig.domainName"
     :service-description="serviceDescription"
   />

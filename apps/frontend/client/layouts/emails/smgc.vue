@@ -45,7 +45,6 @@ const runTimeConfig = useRuntimeConfig().public;
               :operatorImgStyle="operatorImgStyle"
               :quickLinks="quickLinks"
               :key="key"
-              :show-beta="runTimeConfig.domainName !== 'vigieau.gouv.fr' || runTimeConfig.domainProdNotActivated === 'true'"
               serviceTitle=""
               serviceDescription="''">
   </DsfrHeader>
