@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ecosystemLinks, mandatoryLinks, ministryLogoText } from '../data/institutional-layout';
 import { applyLightTheme } from '../utils/light-theme';
 import {
   ensureButtonAccessibleText,
@@ -7,56 +8,9 @@ import {
 
 const route = useRoute();
 
-const logoText: string[] = ['République', 'Française'];
-const operatorImgSrc: string = '/logo_vigie_eau.svg';
-const operatorImgAlt: string = `${useRuntimeConfig().public.appName}`;
-const operatorImgStyle: any = {
-  'max-width': '150px',
-};
 const serviceDescription =
   "S'informer sur les restrictions d'eau en période de sécheresse";
-const a11yCompliance: string = 'Partiellement conforme';
 let quickLinks: any[] = [];
-const mandatoryLinks: any[] = [
-  {
-    label: `Accessibilité : ${a11yCompliance}`,
-    to: '/accessibilite',
-  },
-  {
-    label: 'Mentions légales',
-    to: '/mentions-legales',
-  },
-  {
-    label: 'Données personnelles',
-    to: '/donnees-personnelles',
-  },
-  {
-    label: 'Cookies',
-    to: '/cookies',
-  },
-];
-const ecosystemLinks: any[] = [
-  {
-    label: 'legifrance.gouv.fr',
-    href: 'https://legifrance.gouv.fr',
-    title: 'Légifrance, nouvelle fenêtre',
-  },
-  {
-    label: 'info.gouv.fr',
-    href: 'https://info.gouv.fr',
-    title: 'Informations gouvernementales, nouvelle fenêtre',
-  },
-  {
-    label: 'service-public.gouv.fr',
-    href: 'https://service-public.gouv.fr',
-    title: 'Informations et démarches administratives, nouvelle fenêtre',
-  },
-  {
-    label: 'data.gouv.fr',
-    href: 'https://data.gouv.fr',
-    title: 'Plateforme des données publiques, nouvelle fenêtre',
-  },
-];
 const key = ref(0);
 
 const skipLinks = [
@@ -185,13 +139,10 @@ onBeforeUnmount(() => {
 
   <DsfrHeader
     :key="key"
-    :logo-text="logoText"
-    :operator-img-src="operatorImgSrc"
-    :operator-img-alt="operatorImgAlt"
-    :operator-img-style="operatorImgStyle"
+    :logo-text="ministryLogoText"
     :quick-links="quickLinks"
     menu-modal-label="Menu"
-    :service-title="runTimeConfig.domainName"
+    service-title="VigiEau"
     :service-description="serviceDescription"
   />
   <main id="main-content" role="main" tabindex="-1">
@@ -209,11 +160,8 @@ onBeforeUnmount(() => {
     </div>
   </main>
   <DsfrFooter
-    :logo-text="logoText"
+    :logo-text="ministryLogoText"
     :mandatory-links="mandatoryLinks"
-    :operator-img-src="operatorImgSrc"
-    :operator-img-alt="operatorImgAlt"
-    :operator-img-style="operatorImgStyle"
     :ecosystem-links="ecosystemLinks"
     :desc-text="serviceDescription"
     home-title="Accueil VigiEau"
