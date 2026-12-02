@@ -123,11 +123,16 @@ test('remplace les PDF statiques de la FAQ par des pages HTML officielles', () =
   assert.doesNotMatch(JSON.stringify(faq), /\.pdf(?:[?'"\\]|$)/i);
 
   const domesticUses = findAnswer('Puis-je arroser mon jardin');
-  const restrictionsLink = domesticUses.querySelector(
-    'a[href="https://www.ecologie.gouv.fr/politiques-publiques/origine-gestion-secheresse"]',
-  );
-  assert.ok(restrictionsLink);
-  assert.equal(restrictionsLink.getAttribute('target'), '_blank');
+  for (const url of [
+    'https://www.ecologie.gouv.fr/politiques-publiques/origine-gestion-secheresse',
+    'https://www.ecologie.gouv.fr/presse/guide-secheresse-mise-oeuvre-mesures-restriction-usages-leau-periode-secheresse',
+  ]) {
+    const link = domesticUses.querySelector(`a[href="${url}"]`);
+    assert.ok(link, url);
+    assert.equal(link.target, '_blank');
+    assert.ok(link.relList.contains('noopener'));
+    assert.ok(link.relList.contains('noreferrer'));
+  }
 
   const priorityUsers = findAnswer('En cas de sécheresse, est-ce que les hôpitaux');
   const priorityLink = priorityUsers.querySelector(
