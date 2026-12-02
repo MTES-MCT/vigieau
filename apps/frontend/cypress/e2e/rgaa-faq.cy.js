@@ -122,10 +122,33 @@ describe('FAQ publique accessible', () => {
     });
 
     cy.get('.faq a[href*=".pdf" i]').should('not.exist');
-    cy.get(
-      '.faq a[href="https://www.ecologie.gouv.fr/politiques-publiques/origine-gestion-secheresse"]',
-    )
-      .should('have.length', 1)
-      .and('contain.text', 'nouvelle fenêtre');
+  });
+
+  it('affiche les deux sources sur les usages domestiques et annonce leur ouverture', () => {
+    cy.contains('.faq .fr-accordion__btn', 'Puis-je arroser mon jardin')
+      .click()
+      .invoke('attr', 'aria-controls')
+      .then((panelId) => {
+        cy.get(`[id="${panelId}"]`).should('be.visible').within(() => {
+          cy.get('a').should('have.length', 2);
+          for (const [url, label] of [
+            [
+              'https://www.ecologie.gouv.fr/politiques-publiques/origine-gestion-secheresse',
+              'Comprendre les mesures de restriction en période de sécheresse',
+            ],
+            [
+              'https://www.ecologie.gouv.fr/presse/guide-secheresse-mise-oeuvre-mesures-restriction-usages-leau-periode-secheresse',
+              'Consulter le guide national sur les restrictions d’eau, mis à jour en juillet 2026',
+            ],
+          ]) {
+            cy.get(`a[href="${url}"]`)
+              .should('be.visible')
+              .and('contain.text', label)
+              .find('[data-vigieau-new-window-suffix]')
+              .should('have.length', 1)
+              .and('contain.text', 'nouvelle fenêtre');
+          }
+        });
+      });
   });
 });
