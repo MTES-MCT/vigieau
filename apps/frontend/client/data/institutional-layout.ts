@@ -1,6 +1,14 @@
 import { useServiceConsent } from '../composables/useServiceConsent';
 
-export const ministryLogoText = ['Ministère', 'de la Transition', 'écologique'];
+export const ministryLogoText = [
+  'Ministère',
+  'de la Transition',
+  'écologique,',
+  'de la Biodiversité',
+  'et des Négociations',
+  'internationales',
+  'sur le climat et la nature',
+];
 
 const mandatoryLinks = [
   {
