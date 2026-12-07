@@ -35,7 +35,7 @@ function expectMinistryTextFits() {
   cy.get('header .fr-header__brand-top .fr-logo').should(($logo) => {
     const logo = $logo[0];
     const label = [...logo.childNodes].find(node => node.textContent.trim() === 'sur le climat et la nature');
-    expect(label).to.exist;
+    expect(label).to.be.instanceOf(logo.ownerDocument.defaultView.Text);
     const range = logo.ownerDocument.createRange();
     range.selectNodeContents(label);
     const glyphs = range.getBoundingClientRect();
