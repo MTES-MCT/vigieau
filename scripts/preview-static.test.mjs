@@ -89,7 +89,7 @@ for (const application of ['frontend', 'frontend-admin']) {
     assert.equal(manifest.dependencies.sirv, '3.0.2');
     assert.match(manifest.scripts.build, /prepare-static-preview\.mjs(?: &&|$)/);
     if (manifest.scripts.generate) assert.match(manifest.scripts.generate, /prepare-static-preview\.mjs$/);
-    writeFileSync(join(directory, 'package.json'), JSON.stringify({ private: true, scripts: { start: manifest.scripts.start } }));
+    writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: manifest.name, private: true, scripts: { start: manifest.scripts.start } }));
     const require = createRequire(join(appDirectory, 'package.json'));
     for (const dependency of ['sirv', '@polka/url', 'mrmime', 'totalist']) {
       let packageRoot = dirname(require.resolve(dependency));
@@ -128,5 +128,15 @@ for (const application of ['frontend', 'frontend-admin']) {
     const response = await fetch(`${url}/situation?lon=0&lat=0`);
     assert.equal(response.status, 200);
     assert.match(await response.text(), /Application/);
+    for (const path of ['/emails', '/emails/', '/emails/smgc/?via=test', '/emails/smgc/index.html', '/logo_grand_chambery.svg', '/logo_smgc_veolia.png?old=1', '/emails_popcorn.png']) {
+      const retired = await fetch(url + path);
+      if (application === 'frontend') {
+        assert.equal(retired.status, 410, path);
+        assert.doesNotMatch(await retired.text(), /Application/);
+      } else {
+        assert.notEqual(retired.status, 410, path);
+      }
+    }
+    assert.equal((await fetch(url + '/abonnements')).status, 200);
   });
 }

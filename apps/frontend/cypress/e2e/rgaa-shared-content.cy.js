@@ -7,8 +7,6 @@ const publicRoutes = [
   '/cookies',
   '/donnees-personnelles',
   '/donnees',
-  '/emails',
-  '/emails/smgc',
 ];
 
 const normalizeText = (value) => value
