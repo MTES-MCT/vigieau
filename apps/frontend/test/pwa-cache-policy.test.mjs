@@ -45,4 +45,10 @@ test('never serves the application shell for data or static-file requests', () =
   assert.equal(denied('/maps/historic-backfill-manifest.json'), true);
   assert.equal(denied('/inject-sw.js'), true);
   assert.equal(denied('/carte'), false);
+  for (const path of ['/emails', '/emails/?source=/test', '/emails/smgc', '/emails/smgc/index.html?source=/test', '/logo_grand_chambery.svg?source=/test', '/logo_smgc_veolia.png?via=/test', '/emails_popcorn.png?via=/test']) {
+    assert.equal(denied(path), true, path);
+  }
+  for (const path of ['/abonnements', '/emails-preferences', '/emails/smgc-autre']) {
+    assert.equal(denied(path), false, path);
+  }
 });

@@ -57,7 +57,6 @@ test('decorative public illustrations stay ignored by assistive technologies', (
   const decorativeSources = [
     '/accueil_donnees.svg',
     '/callout_simulateur.svg',
-    '/emails_popcorn.png',
     '/newsletter_img.png',
   ];
   const imageTags = sources.flatMap(({ source }) => openingTags(source, 'img'));
@@ -144,19 +143,5 @@ test('DSFR image props always provide an alternative', () => {
         );
       }
     }
-  }
-});
-
-test('partner logo alternatives name the organizations without saying logo', () => {
-  const expectedAlternatives = new Map([
-    ['layouts/emails/chambery.vue', 'Grand Chambéry'],
-    ['layouts/emails/smgc.vue', 'SMGC et Veolia'],
-  ]);
-
-  for (const [relativePath, expectedAlternative] of expectedAlternatives) {
-    const source = readFileSync(path.join(clientRoot, relativePath), 'utf8');
-
-    assert.ok(source.includes(`const operatorImgAlt: string = '${expectedAlternative}'`));
-    assert.doesNotMatch(source, /operatorImgAlt[^=]*=\s*['"`]Logo\b/i);
   }
 });

@@ -7,8 +7,6 @@ const publicRoutes = [
   '/cookies',
   '/donnees-personnelles',
   '/donnees',
-  '/emails',
-  '/emails/smgc',
 ];
 
 const normalizeText = (value) => value
@@ -36,29 +34,6 @@ function getAccessibleLabel(link) {
 }
 
 describe('Contenus partagés accessibles', () => {
-  for (const [route, partner] of [['/emails', 'Grand Chambéry'], ['/emails/smgc', 'SMGC et Veolia']]) {
-    it(`associe le ministère et ${partner} sur ${route}`, () => {
-      cy.visit(route);
-      cy.get('header .fr-header__service-title').invoke('text').then(text => {
-        expect(text.trim()).to.equal('VigiEau');
-      });
-      for (const width of [320, 390, 1400]) {
-        cy.viewport(width, 800);
-        for (const region of ['header', 'footer']) {
-          cy.get(`${region} .fr-logo`).should('contain.text', 'de la Transition');
-          cy.get(`${region} img[alt="${partner}"]`).should('be.visible').should(($image) => {
-            const bounds = $image[0].getBoundingClientRect();
-            const container = $image[0].closest('.fr-container').getBoundingClientRect();
-            expect(bounds.width).to.be.greaterThan(0);
-            expect(bounds.left).to.be.at.least(container.left - 1);
-            expect(bounds.right).to.be.at.most(Math.min(width, container.right) + 1);
-          });
-        }
-      }
-      cy.get('footer a[href="https://legifrance.gouv.fr"]').should('exist');
-    });
-  }
-
   for (const route of publicRoutes) {
     it(`annonce les nouvelles fenêtres et expose les images sur ${route}`, () => {
       cy.visit(route);
