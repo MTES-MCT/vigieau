@@ -65,6 +65,12 @@ location @vigieau_matomo_test_response {
 }
 <% end %>
 
+location ~ ^/(?:emails(?:/smgc)?(?:/index\.html|/)?|emails_popcorn\.png|logo_grand_chambery\.svg|logo_smgc_veolia\.png)$ {
+    add_header Cache-Control "no-store" always;
+    # try_files runs after HTTP Basic authentication.
+    try_files /__vigieau_retired_file_does_not_exist__ =410;
+}
+
 location ~* \.map(?:\.(?:gz|br))?$ {
     return 404;
 }
