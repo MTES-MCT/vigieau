@@ -8,7 +8,15 @@ const runTimeConfig = useRuntimeConfig().public;
 const authStore = useAuthStore();
 const contextStore = useContextStore();
 const serviceTitle = runTimeConfig.appName as string;
-const logoText = ['Ministère', 'de la Transition', 'écologique'];
+const logoText = [
+  'Ministère',
+  'de la Transition',
+  'écologique,',
+  'de la Biodiversité',
+  'et des Négociations',
+  'internationales',
+  'sur le climat et la nature',
+];
 const serviceDescription = 'Saisir et gérer les arrêtés de restriction des usages de l’eau';
 const skipLinks = [
   { id: 'main-content', text: 'Contenu' },

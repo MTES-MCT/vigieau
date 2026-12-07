@@ -29,7 +29,11 @@ describe('Identité et navigation de VigiEau Admin', () => {
         expect(Array.from(logo.childNodes, (node) => node.textContent.trim()).filter(Boolean)).to.deep.equal([
           'Ministère',
           'de la Transition',
-          'écologique',
+          'écologique,',
+          'de la Biodiversité',
+          'et des Négociations',
+          'internationales',
+          'sur le climat et la nature',
         ]);
       }
     });

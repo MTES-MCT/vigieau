@@ -1,4 +1,12 @@
-export const ministryLogoText = ['Ministère', 'de la Transition', 'écologique'];
+export const ministryLogoText = [
+  'Ministère',
+  'de la Transition',
+  'écologique,',
+  'de la Biodiversité',
+  'et des Négociations',
+  'internationales',
+  'sur le climat et la nature',
+];
 
 export const mandatoryLinks = [
   {
