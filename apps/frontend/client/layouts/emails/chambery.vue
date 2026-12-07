@@ -3,7 +3,7 @@ import { ecosystemLinks, useFooterLinks, ministryLogoText } from '../../data/ins
 const operatorImgSrc: string = '/logo_grand_chambery.svg'
 const operatorImgAlt: string = 'Grand Chambéry'
 const operatorImgStyle: any = {
-  width: '100px'
+  width: 'min(100px, 100%)'
 };
 const key = ref(0);
 const runTimeConfig = useRuntimeConfig().public;
