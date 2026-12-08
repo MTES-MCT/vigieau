@@ -12,6 +12,13 @@ It backports the three runtime changes in upstream commit
 - Stop `**/..` splitting once `braceExpandMax` patterns exist (default 100,000).
 - Skip the quadratic deduplication pass for sets larger than 1,000 patterns.
 
+The fork also backports [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4).
+The pinned, SHA512-verified 11.0.11 distribution supplies the literal escape and
+unescape modules and the brace expansion handling introduced in upstream commit
+[784603e](https://github.com/isaacs/minimatch/commit/784603e09641970d2ba2caf8c73a95d1015cc67d).
+Escaped names retain literal leading characters and brace expansion preserves
+escaped backslashes and Windows character classes.
+
 Both shipped JavaScript distributions are patched. Their now-inaccurate index
 source maps are removed, while all other upstream files remain unchanged.
 Dependencies stay visible to npm audit, with brace-expansion pinned to 5.0.12.
