@@ -7,9 +7,9 @@
   "packageManager": "npm@12.2.1",
   "allowScripts": {
     "@nestjs/core": false,
+    "@parcel/watcher@2.6.0": true,
     "@scarf/scarf": false,
-    "@sentry-internal/node-cpu-profiler@2.4.1": true,
-    "fsevents@2.3.3": true
+    "@sentry-internal/node-cpu-profiler@2.4.1": true
   },
   "license": "UNLICENSED",
   "scripts": {
@@ -80,7 +80,7 @@
     "dotenv": "^17.4.2",
     "express": "^4.18.2",
     "express-session": "^1.17.3",
-    "fast-xml-parser": "5.12.0",
+    "fast-xml-parser": "5.12.1",
     "handlebars": "^4.7.10",
     "helmet": "^8.0.0",
     "json-2-csv": "^5.5.5",
@@ -106,7 +106,7 @@
     "@nestjs/testing": "^11.1.17",
     "@types/express": "^5.0.0",
     "@types/express-session": "^1.17.10",
-    "@types/jest": "^29.5.2",
+    "@types/jest": "^30.0.0",
     "@types/multer": "^1.4.11",
     "@types/node": "^22.2.0",
     "@types/nodemailer": "^8.0.1",
@@ -117,7 +117,7 @@
     "eslint": "^9.9.0",
     "eslint-config-prettier": "^9.0.0",
     "eslint-plugin-prettier": "^5.2.1",
-    "jest": "^29.5.0",
+    "jest": "^30.5.2",
     "nyc": "^18.0.0",
     "prettier": "^3.3.3",
     "source-map-support": "^0.5.21",
@@ -127,8 +127,8 @@
     "ts-node": "^10.9.1",
     "tsconfig-paths": "^4.2.0",
     "typescript": "^5.5.4",
-    "minimatch-legacy": "file:vendor/vigieau-minimatch-legacy-10.2.6-vigieau.1.tgz",
-    "minimatch-modern": "file:vendor/vigieau-minimatch-10.2.6-vigieau.1.tgz"
+    "minimatch-legacy": "file:vendor/vigieau-minimatch-legacy-10.2.6-vigieau.2.tgz",
+    "minimatch-modern": "file:vendor/vigieau-minimatch-10.2.6-vigieau.2.tgz"
   },
   "jest": {
     "moduleFileExtensions": [
@@ -181,7 +181,7 @@
       "uuid": "11.1.1"
     },
     "follow-redirects": "1.16.2",
-    "glob@>=9 <14.0.2": "14.0.3",
+    "glob@<=14.0.5": "14.0.8",
     "minimatch@<6": "$minimatch-legacy",
     "minimatch@>=9 <11": "$minimatch-modern"
   },

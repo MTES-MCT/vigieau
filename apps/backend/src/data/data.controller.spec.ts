@@ -190,7 +190,7 @@ describe('DataController', () => {
       );
 
       // Act & Assert
-      await expect(controller.commune(codeInsee, query)).rejects.toThrowError(
+      await expect(controller.commune(codeInsee, query)).rejects.toThrow(
         'Erreur dans le service',
       );
       expect(service.commune).toHaveBeenCalledWith(
