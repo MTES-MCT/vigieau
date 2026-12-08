@@ -260,6 +260,7 @@ describe('ZoneAlerteService Sandre synchronization', () => {
   });
 
   const createHarness = (options?: {
+    wfsUrl?: string;
     httpResponses?: any[];
     state?: any;
     zoneFind?: jest.Mock;
@@ -629,6 +630,12 @@ describe('ZoneAlerteService Sandre synchronization', () => {
     };
     const configService = {
       get: jest.fn((key) => {
+        if (key === 'API_SANDRE') {
+          return 'https://services.sandre.test';
+        }
+        if (key === 'SANDRE_WFS_URL') {
+          return options?.wfsUrl;
+        }
         if (key === 'SANDRE_ZONE_SYNC_MODE') {
           return options && 'syncMode' in options ? options.syncMode : 'safe';
         }
@@ -639,7 +646,6 @@ describe('ZoneAlerteService Sandre synchronization', () => {
         }
         return undefined;
       }),
-      getOrThrow: jest.fn().mockReturnValue('https://services.sandre.test'),
     };
     const runCurrentZoneComputeWorker = jest
       .fn()
@@ -678,6 +684,22 @@ describe('ZoneAlerteService Sandre synchronization', () => {
       runCurrentZoneComputeWorker,
     };
   };
+
+  it('uses the configured WFS endpoint for department snapshots', async () => {
+    const wfsUrl = 'https://new.test/zas/mapserver';
+    const harness = createHarness({ wfsUrl });
+    const snapshot = await harness.service.fetchSandreDepartmentSnapshot('65');
+
+    expect(snapshot.featureCount).toBe(1);
+    expect(harness.httpService.get).toHaveBeenCalledTimes(3);
+    for (let call = 1; call <= 3; call++) {
+      expect(harness.httpService.get).toHaveBeenNthCalledWith(
+        call,
+        expect.stringContaining(wfsUrl + '?'),
+        expect.anything(),
+      );
+    }
+  });
 
   it('requests the official genealogy representation explicitly', async () => {
     const csvUrl =
