@@ -1,11 +1,29 @@
 import { createHash } from 'crypto';
 import { XMLParser } from 'fast-xml-parser';
+import {
+  loadSandreGeometryReference,
+  type SandreGeometryReference,
+} from './sandre-zone-geometry-reference';
 
 export const SANDRE_PAGE_SIZE = 1000;
 export const SANDRE_MAX_PAGES_PER_DEPARTMENT = 100;
 const POSTGRES_INTEGER_MAX = 2_147_483_647;
 const SANDRE_CODE_MAX_LENGTH = 32;
 const SANDRE_NAME_MAX_LENGTH = 200;
+const WFS_REQUEST_KEYS = new Set([
+  'service',
+  'version',
+  'request',
+  'typename',
+  'typenames',
+  'resulttype',
+  'srsname',
+  'outputformat',
+  'count',
+  'startindex',
+  'sortby',
+  'filter',
+]);
 
 export interface SandreZoneFeature {
   gid: number;
@@ -36,17 +54,35 @@ export interface SandreSnapshotTransport {
   getText(url: string): Promise<string>;
 }
 
+/** A string is the historical API_SANDRE base. A URL is a complete WFS endpoint. */
+type SandreWfsSource = string | URL;
+
+export function resolveSandreWfsEndpoint(
+  apiBaseUrl?: string,
+  wfsUrl?: string,
+): URL {
+  if (wfsUrl?.trim()) {
+    return new URL(wfsUrl.trim());
+  }
+  if (!apiBaseUrl?.trim()) {
+    throw new Error('Missing API_SANDRE or SANDRE_WFS_URL');
+  }
+  return new URL(`${apiBaseUrl.trim().replace(/\/$/, '')}/geo/zas`);
+}
+
 export async function fetchSandreZoneSnapshot(
-  apiBaseUrl: string,
+  source: SandreWfsSource,
   departmentCode: string,
   transport: SandreSnapshotTransport,
   updatedAfter?: string,
   includeUpdateDate = false,
 ): Promise<SandreZoneSnapshot> {
+  const geometryReference = await loadSandreGeometryReference(departmentCode);
   const firstSnapshot = await readSandreZoneSnapshot(
-    apiBaseUrl,
+    source,
     departmentCode,
     transport,
+    geometryReference,
     updatedAfter,
     includeUpdateDate,
   );
@@ -55,9 +91,10 @@ export async function fetchSandreZoneSnapshot(
   }
 
   const verificationSnapshot = await readSandreZoneSnapshot(
-    apiBaseUrl,
+    source,
     departmentCode,
     transport,
+    geometryReference,
     updatedAfter,
     includeUpdateDate,
   );
@@ -70,44 +107,56 @@ export async function fetchSandreZoneSnapshot(
 }
 
 export function buildSandreZonesUrl(
-  apiBaseUrl: string,
+  source: SandreWfsSource,
   departmentCode: string,
   startIndex: number,
   count: number,
   updatedAfter?: string,
   includeUpdateDate = false,
 ): string {
-  const url = new URL(`${apiBaseUrl.replace(/\/$/, '')}/geo/zas`);
-  url.search = new URLSearchParams({
-    SERVICE: 'WFS',
-    VERSION: '2.0.0',
-    REQUEST: 'GetFeature',
-    typename: 'ZAS',
+  return buildSandreWfsRequest(source, {
     SRSNAME: 'EPSG:4326',
     OUTPUTFORMAT: 'GeoJSON',
     COUNT: String(count),
     STARTINDEX: String(startIndex),
     SORTBY: 'CdZAS',
     Filter: buildSandreFilter(departmentCode, updatedAfter, includeUpdateDate),
-  }).toString();
-  return url.toString();
+  });
 }
 
 export function buildSandreFeatureCountUrl(
-  apiBaseUrl: string,
+  source: SandreWfsSource,
   departmentCode: string,
   updatedAfter?: string,
   includeUpdateDate = false,
 ): string {
-  const url = new URL(`${apiBaseUrl.replace(/\/$/, '')}/geo/zas`);
-  url.search = new URLSearchParams({
+  return buildSandreWfsRequest(source, {
+    RESULTTYPE: 'hits',
+    Filter: buildSandreFilter(departmentCode, updatedAfter, includeUpdateDate),
+  });
+}
+
+function buildSandreWfsRequest(
+  source: SandreWfsSource,
+  parameters: Record<string, string>,
+): string {
+  const url =
+    typeof source === 'string'
+      ? resolveSandreWfsEndpoint(source)
+      : new URL(source);
+  const request = new URLSearchParams({
     SERVICE: 'WFS',
     VERSION: '2.0.0',
     REQUEST: 'GetFeature',
     typename: 'ZAS',
-    RESULTTYPE: 'hits',
-    Filter: buildSandreFilter(departmentCode, updatedAfter, includeUpdateDate),
-  }).toString();
+    ...parameters,
+  });
+  for (const [key, value] of url.searchParams) {
+    if (!WFS_REQUEST_KEYS.has(key.toLowerCase())) {
+      request.append(key, value);
+    }
+  }
+  url.search = request.toString();
   return url.toString();
 }
 
@@ -139,7 +188,11 @@ export function parseSandreZoneFeature(
   }
 
   const gid = positiveInteger(properties.gid);
-  const codeSandre = toNonEmptyString(properties.CdZAS);
+  const rawCode = properties.CdZAS;
+  const codeSandre =
+    typeof rawCode === 'number' && Number.isSafeInteger(rawCode) && rawCode > 0
+      ? String(rawCode)
+      : toNonEmptyString(rawCode);
   const name = toNonEmptyString(properties.LbZAS);
   const type = properties.TypeZAS;
   const status = toNonEmptyString(properties.StZAS);
@@ -312,14 +365,15 @@ function extractPreferredAlternateCode(value: unknown): string | null {
 }
 
 async function readSandreZoneSnapshot(
-  apiBaseUrl: string,
+  source: SandreWfsSource,
   departmentCode: string,
   transport: SandreSnapshotTransport,
+  geometryReference: SandreGeometryReference,
   updatedAfter?: string,
   includeUpdateDate = false,
 ): Promise<SandreZoneSnapshot> {
   const countUrl = buildSandreFeatureCountUrl(
-    apiBaseUrl,
+    source,
     departmentCode,
     updatedAfter,
     includeUpdateDate,
@@ -341,7 +395,7 @@ async function readSandreZoneSnapshot(
 
     const page = (await transport.getJson(
       buildSandreZonesUrl(
-        apiBaseUrl,
+        source,
         departmentCode,
         startIndex,
         SANDRE_PAGE_SIZE,
@@ -360,7 +414,7 @@ async function readSandreZoneSnapshot(
       );
     }
 
-    rawFeatures.push(...page.features);
+    rawFeatures.push(...(await geometryReference.restorePage(page.features)));
     startIndex += page.features.length;
     if (rawFeatures.length > expectedCount) {
       throw new Error(

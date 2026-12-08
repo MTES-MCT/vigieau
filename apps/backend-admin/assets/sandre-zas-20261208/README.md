@@ -1,0 +1,9 @@
+# Référence des contours ZAS pour la migration du 8 décembre 2026
+
+VigiEau utilise ce jeu de données pour conserver le contour déjà retenu des zones dont le changement de serveur WFS a légèrement modifié les coordonnées. Les statuts, dates, identifiants et autres attributs viennent toujours du flux reçu.
+
+Les deux exports nationaux GeoJSON ont été lus en EPSG:4326 sur la couche WFS 2.0.0 `ZAS` le 8 décembre 2026. La comparaison par `CdZAS` porte sur 3 912 zones. Pour les 896 géométries GeoJSON dont la représentation diffère, la surface de la différence symétrique mesurée sur l’ellipsoïde WGS84 est inférieure à 0,1 m² par zone. Les géométries invalides ont été réparées uniquement pour cette mesure. Les contours conservés dans les archives sont ceux de la réponse GeoJSON historique. [Ancien WFS SANDRE](https://services.sandre.eaufrance.fr/geo/zas?SERVICE=WFS&REQUEST=GetCapabilities&VERSION=2.0.0) · [Nouveau WFS SANDRE](https://www.sandre.eaufrance.fr/zas/mapserver?SERVICE=WFS&REQUEST=GetCapabilities&VERSION=2.0.0)
+
+Le manifeste indexe les empreintes des nouvelles géométries par département et par code. Chaque fichier `.jsonl.gz` contient les identités SANDRE, les empreintes SHA-256 des deux géométries et les coordonnées historiques. Les empreintes de géométrie portent sur `JSON.stringify(feature.geometry)` après décodage de la réponse GeoJSON. Une nouvelle forme de la zone suit le traitement ordinaire dès que son empreinte diffère de celle du 8 décembre.
+
+Le référentiel accompagne le backend Admin et reste utilisable après la redirection de l’ancien serveur. Pour tester la bascule en avance, `SANDRE_WFS_URL=https://www.sandre.eaufrance.fr/zas/mapserver` sélectionne le nouvel endpoint WFS. En l’absence de ce réglage, VigiEau continue d’utiliser l’adresse historique construite à partir de `API_SANDRE`.

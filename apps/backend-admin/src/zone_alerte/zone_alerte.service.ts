@@ -48,6 +48,7 @@ import {
 import {
   fetchSandreZoneSnapshot,
   hashSandreZoneFeatures,
+  resolveSandreWfsEndpoint,
   SandreZoneFeature,
   SandreZoneSnapshot,
 } from './sandre-zone-sync';
@@ -1857,7 +1858,10 @@ export class ZoneAlerteService {
     includeUpdateDate = false,
   ): Promise<SandreZoneSnapshot> {
     return fetchSandreZoneSnapshot(
-      this.configService.getOrThrow<string>('API_SANDRE'),
+      resolveSandreWfsEndpoint(
+        this.configService.get<string>('API_SANDRE'),
+        this.configService.get<string>('SANDRE_WFS_URL'),
+      ),
       depCode,
       {
         getJson: async (url) => {
