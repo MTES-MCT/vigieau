@@ -35,6 +35,15 @@ test('both archives rebuild byte-for-byte in all four application directories', 
 
 function checkSecurity(matcher) {
   assert.equal(new matcher.Minimatch(maliciousPattern, securityOptions).set.length, 8);
+  for (const windowsPathsNoEscape of [false, true]) {
+    const options = { windowsPathsNoEscape, magicalBraces: true };
+    for (const filename of ['#notes', '!notes', 'plan{A,B}.pdf']) {
+      const pattern = matcher.escape(filename, options);
+      assert.equal(matcher.unescape(pattern, options), filename);
+      assert(new matcher.Minimatch(pattern, options).match(filename));
+      assert(!new matcher.Minimatch(pattern, options).match('another.pdf'));
+    }
+  }
   const small = new matcher.Minimatch('**/../a/b/**/../c/d', { optimizationLevel: 2 });
   assert.equal(small.set.length, 4);
   assert(small.match('../a/b/../c/d'));
@@ -85,12 +94,14 @@ for (const application of applications) {
       const packageRoot = join(appRoot, relative);
       const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
       if (manifest.version.startsWith('11.')) {
-        assert(Number(manifest.version.split('.')[2]) >= 1);
+        const [, minor, patch] = manifest.version.split('.').map(Number);
+        assert(minor > 0 || patch >= 10);
         continue;
       }
       assert.match(manifest.name, /^@vigieau\/minimatch(?:-legacy)?$/);
-      assert.equal(manifest.version, '10.2.6-vigieau.1');
+      assert.equal(manifest.version, '10.2.6-vigieau.2');
       assert.equal(manifest.vigieauSecurityFork.advisory, 'GHSA-g3hv-75wg-m249');
+      assert.equal(manifest.vigieauSecurityFork.literalEscaping.advisory, 'GHSA-c859-jr93-m5j4');
       assert(!manifest.scripts);
       assert(metadata.resolved.startsWith('file:vendor/'));
       assert.equal(metadata.integrity, `sha512-${createHash('sha512').update(readFileSync(join(appRoot, metadata.resolved.slice(5)))).digest('base64')}`);
