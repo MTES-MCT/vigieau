@@ -5,6 +5,7 @@ import { resolve } from 'path';
 import { DataSource, QueryRunner } from 'typeorm';
 import {
   fetchSandreZoneSnapshot,
+  resolveSandreWfsEndpoint,
   SandreZoneSnapshot,
 } from '../zone_alerte/sandre-zone-sync';
 import {
@@ -1612,7 +1613,10 @@ async function fetchOfficialSnapshot(
   departmentCode: string,
 ): Promise<SandreZoneSnapshot> {
   return fetchSandreZoneSnapshot(
-    requiredEnvironmentVariable('API_SANDRE'),
+    resolveSandreWfsEndpoint(
+      process.env.API_SANDRE,
+      process.env.SANDRE_WFS_URL,
+    ),
     departmentCode,
     {
       getJson: fetchJson,
