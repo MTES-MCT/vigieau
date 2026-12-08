@@ -47,8 +47,6 @@ export default defineNuxtConfig({
     },
   },
 
-  buildModules: ['@nuxt/typescript-build'],
-
   css: [
     '@gouvfr/dsfr/dist/core/core.main.min.css',
     '@gouvfr/dsfr/dist/component/component.main.min.css',

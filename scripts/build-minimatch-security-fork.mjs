@@ -12,6 +12,9 @@ const archive = join(source, 'upstream/minimatch-10.2.6.tgz');
 const integrity = value => `sha512-${createHash('sha512').update(value).digest('base64')}`;
 const originalIntegrity = 'sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==';
 assert.equal(integrity(readFileSync(archive)), originalIntegrity, 'Unexpected upstream minimatch archive');
+const literalArchive = join(source, 'upstream/minimatch-11.0.11.tgz');
+const literalIntegrity = 'sha512-GGZfWn3zoRfFgA8C/jQuw2NYC9NRF8T9NpQARab2t1QDZg5zTnfOMtq/1RzIVv0/L5AAdtEZOguGVfQYCws6bQ==';
+assert.equal(integrity(readFileSync(literalArchive)), literalIntegrity, 'Unexpected literal escaping reference archive');
 const temporary = mkdtempSync(join(tmpdir(), 'vigieau-minimatch-build-'));
 
 function replaceExactly(text, original, replacement) {
@@ -24,7 +27,14 @@ try {
   assert(entries.every(name => name.startsWith('package/') && !name.split('/').includes('..')));
   execFileSync('tar', ['-xzf', archive, '-C', temporary]);
   const packageRoot = join(temporary, 'package');
+  const literalRoot = join(temporary, 'upstream-11');
+  mkdirSync(literalRoot);
+  execFileSync('tar', ['-xzf', literalArchive, '-C', literalRoot]);
   for (const distribution of ['commonjs', 'esm']) {
+    const fixedDistribution = join(literalRoot, 'package/dist', distribution);
+    for (const name of ['escape.js', 'escape.js.map', 'unescape.js', 'unescape.js.map']) {
+      copyFileSync(join(fixedDistribution, name), join(packageRoot, 'dist', distribution, name));
+    }
     const file = join(packageRoot, 'dist', distribution, 'index.js');
     let content = readFileSync(file, 'utf8');
     content = replaceExactly(content,
@@ -36,6 +46,15 @@ try {
     content = replaceExactly(content,
       'secondPhasePreProcess(globParts) {',
       'secondPhasePreProcess(globParts) {\n        if (globParts.length > 1000) return globParts;');
+    // Keep the 10.x matcher API and import the upstream handling of literal
+    // braces and backslashes from the verified 11.x distribution.
+    const fixedIndex = readFileSync(join(fixedDistribution, 'index.js'), 'utf8');
+    const start = fixedIndex.indexOf('    // brace-expansion turns');
+    const end = fixedIndex.indexOf('\n};', start);
+    assert(start >= 0 && end > start);
+    const fixedExpansion = replaceExactly(fixedIndex.slice(start, end), 'options[AWE_KEY]', 'options.allowWindowsEscape');
+    const expand = distribution === 'esm' ? 'expand' : '(0, brace_expansion_1.expand)';
+    content = replaceExactly(content, `    return ${expand}(pattern, { max: options.braceExpandMax });`, fixedExpansion);
     content = content.replace('//# sourceMappingURL=index.js.map', '');
     writeFileSync(file, content);
     rmSync(`${file}.map`);
@@ -46,7 +65,7 @@ try {
   for (const legacy of [false, true]) {
     const manifest = structuredClone(originalManifest);
     manifest.name = legacy ? '@vigieau/minimatch-legacy' : '@vigieau/minimatch';
-    manifest.version = '10.2.6-vigieau.1';
+    manifest.version = '10.2.6-vigieau.2';
     manifest.private = true;
     manifest.description = `VigiEau minimatch 10.2.6 security backport${legacy ? ' with callable legacy API' : ''}`;
     manifest.files = ['dist', 'SECURITY-FORK.md'];
@@ -61,6 +80,12 @@ try {
       patch: 'https://github.com/isaacs/minimatch/commit/77a0f5c',
       advisory: 'GHSA-g3hv-75wg-m249',
       remediation: 'Bound first-phase pattern splitting and skip quadratic deduplication of large sets',
+      literalEscaping: {
+        advisory: 'GHSA-c859-jr93-m5j4',
+        patch: 'https://github.com/isaacs/minimatch/commit/784603e09641970d2ba2caf8c73a95d1015cc67d',
+        version: '11.0.11',
+        integrity: literalIntegrity,
+      },
       legacyCallableApi: legacy,
     };
     if (legacy) {
@@ -76,7 +101,7 @@ try {
       cwd: packageRoot, encoding: 'utf8', env: { ...process.env, SOURCE_DATE_EPOCH: '0' },
     }));
     const metadata = Array.isArray(packed) ? packed[0] : packed[manifest.name];
-    const artifactName = `vigieau-minimatch${legacy ? '-legacy' : ''}-10.2.6-vigieau.1.tgz`;
+    const artifactName = `vigieau-minimatch${legacy ? '-legacy' : ''}-10.2.6-vigieau.2.tgz`;
     assert.equal(metadata.filename, artifactName);
     const output = readFileSync(join(temporary, artifactName));
     for (const application of ['backend', 'backend-admin', 'frontend', 'frontend-admin']) {
