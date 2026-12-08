@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { fingerprint } from './sandre-zone-reconciliation';
 import {
   fetchSandreMdmNomenclatureEvidence,
@@ -107,6 +108,63 @@ describe('Sandre MDM split evidence', () => {
         ...override,
       })),
     ).rejects.toThrow('Invalid Sandre MDM response');
+  });
+
+  describe('MDM server license notice', () => {
+    const notice = `
+<!-- GetPageSpeed unlicensed notice -->
+<div id="gps-license-footer" style="position:fixed;bottom:0;left:0;right:0;z-index:2147483647;box-sizing:border-box;width:100%;background:#1f2937;color:#e5e7eb;font:13px/1.5 Tahoma,Verdana,Arial,sans-serif;text-align:center;padding:6px 12px;opacity:.96">Patched PHP for CentOS 7 by GetPageSpeed - free for personal and evaluation use. <a href="https://www.getpagespeed.com/repo-subscribe#ultra-annual" style="color:#7dd3fc;text-decoration:underline">Commercial use requires a subscription</a></div>
+`;
+    const item = cases[1];
+    const raw = JSON.stringify(rawRecord(item.projection));
+    const prove = (body: string) =>
+      fetchSandreMdmZoneRecordEvidence(item, async (url) =>
+        response(url, body),
+      );
+
+    it('validates the original projection and seals the full transport including the exact notice', async () => {
+      const body = raw + notice;
+      await expect(prove(body)).resolves.toMatchObject({
+        projectionSha256: item.projectionSha256,
+        requiredEvolution: item.requiredEvolution,
+        rawSha256: createHash('sha256').update(body).digest('hex'),
+        byteLength: Buffer.byteLength(body),
+      });
+    });
+
+    it.each([
+      ['truncated JSON', raw.slice(0, -1) + notice],
+      ['unknown suffix', raw + '<!-- unexpected -->'],
+      ['changed notice', raw + notice.replace('GetPageSpeed', 'Other')],
+      ['an extra JSON value', raw + 'null' + notice],
+      ['additional content after the notice', raw + notice + 'x'],
+      ['duplicate notices', raw + notice + notice],
+    ])('rejects %s', async (_label, body) => {
+      await expect(prove(body)).rejects.toThrow('Invalid Sandre MDM JSON');
+    });
+
+    it('rejects a changed zone identity or genealogy even with the verified notice', async () => {
+      await expect(
+        prove(
+          JSON.stringify(
+            rawRecord({
+              ...item.projection,
+              code: [{ value: '9999' }],
+            }),
+          ) + notice,
+        ),
+      ).rejects.toThrow('zone code mismatch');
+      await expect(
+        prove(
+          JSON.stringify(
+            rawRecord({
+              ...item.projection,
+              evolutionComments: [{ value: 'Division de la ZAS 356' }],
+            }),
+          ) + notice,
+        ),
+      ).rejects.toThrow('projection changed');
+    });
   });
 
   it('rejects size, projection and evolution drift', async () => {

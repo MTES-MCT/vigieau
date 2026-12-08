@@ -15,6 +15,12 @@ export const SANDRE_MDM_NOMENCLATURE_NODE_BASE_URL =
 export const SANDRE_MDM_MAX_NOMENCLATURE_BYTES = 512 * 1024;
 export const SANDRE_MDM_PROOF_TIMEOUT_MS = 3 * 60 * 1000;
 
+// The MDM server appends this license notice to otherwise complete JSON records.
+// Match the entire, verified suffix; other trailing content must fail JSON parsing.
+const MDM_NOTICE_MARKER = '\n<!-- GetPageSpeed unlicensed notice -->\n';
+const MDM_NOTICE_SHA256 =
+  '1179592d319d654ba08dc708df9332963b123a3ef6b68019bb8495165f7dbb34';
+
 export class SandreMdmTransientError extends Error {
   readonly cause?: unknown;
 
@@ -192,7 +198,14 @@ export async function fetchSandreMdmZoneRecordEvidence(
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(response.body);
+    const start = response.body.lastIndexOf(MDM_NOTICE_MARKER);
+    const hasKnownNotice =
+      start !== -1 &&
+      createHash('sha256').update(response.body.slice(start)).digest('hex') ===
+        MDM_NOTICE_SHA256;
+    parsed = JSON.parse(
+      hasKnownNotice ? response.body.slice(0, start) : response.body,
+    );
   } catch {
     throw new Error(
       `Invalid Sandre MDM JSON for zone ${expectation.codeSandre}`,
