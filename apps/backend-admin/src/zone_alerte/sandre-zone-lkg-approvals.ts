@@ -132,7 +132,7 @@ const MDM_RECORD_KEYS = [
 export const SANDRE_LKG_APPROVALS: readonly SandreLkgApproval[] =
   createRegistry([
     {
-      approvalId: 'dep06-zone-3862-lkg-bdf7e4da',
+      approvalId: 'dep06-zone-3862-lkg-bdf7e4da-20261208',
       departmentCode: '06',
       snapshotHash:
         'bdf7e4daed8cbfbaee78693ffcc2d72c34f269792b0367078d85b687f6701007',
@@ -186,8 +186,10 @@ export const SANDRE_LKG_APPROVALS: readonly SandreLkgApproval[] =
         '9be65b636c9b650351c8c49521dab48a84df4d91401fe06e5b15a58fc3b56394',
       operationalReferenceEvidenceFingerprint:
         '92eb63115b974328dd83c031bd6f747d66dcb491e8689e3774057ca86c94e7c3',
+      // Re-audit of 2026-12-08: deleted draft framework 30837 and added
+      // expired restriction 112354 (27 usages). All operational links match.
       reconciliationStateFingerprint:
-        '52319a44546bfec9b2061cbef418156eeed3e0e10039a8fcf8e4ffa8bc6a18e2',
+        'b4dcb3e476309a2125cea646ab02742be2b0f2f46191dfc970fbe8e9cf420f32',
     },
   ]);
 
