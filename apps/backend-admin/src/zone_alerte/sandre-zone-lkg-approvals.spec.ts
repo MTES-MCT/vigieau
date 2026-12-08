@@ -68,7 +68,7 @@ describe('bounded Sandre LKG approvals', () => {
   it('pins the exact department 06 official and local evidence', () => {
     expect(SANDRE_LKG_APPROVALS).toEqual([
       {
-        approvalId: 'dep06-zone-3862-lkg-bdf7e4da',
+        approvalId: 'dep06-zone-3862-lkg-bdf7e4da-20261208',
         departmentCode: '06',
         snapshotHash:
           'bdf7e4daed8cbfbaee78693ffcc2d72c34f269792b0367078d85b687f6701007',
@@ -123,7 +123,7 @@ describe('bounded Sandre LKG approvals', () => {
         operationalReferenceEvidenceFingerprint:
           '92eb63115b974328dd83c031bd6f747d66dcb491e8689e3774057ca86c94e7c3',
         reconciliationStateFingerprint:
-          '52319a44546bfec9b2061cbef418156eeed3e0e10039a8fcf8e4ffa8bc6a18e2',
+          'b4dcb3e476309a2125cea646ab02742be2b0f2f46191dfc970fbe8e9cf420f32',
       },
     ]);
     expect(Object.isFrozen(SANDRE_LKG_APPROVALS)).toBe(true);
@@ -132,6 +132,15 @@ describe('bounded Sandre LKG approvals', () => {
     expect(Object.isFrozen(approval.localZone)).toBe(true);
     expect(Object.isFrozen(approval.mdmRecords)).toBe(true);
     expect(Object.isFrozen(approval.mdmRecords[0])).toBe(true);
+  });
+
+  it('requires a new audit of the approved local state from December', () => {
+    const observation = exactObservation();
+    observation.reconciliationStateFingerprint =
+      '52319a44546bfec9b2061cbef418156eeed3e0e10039a8fcf8e4ffa8bc6a18e2';
+    expect(
+      findSandreApprovedLkgRetentionForObservation(observation),
+    ).toBeNull();
   });
 
   it('matches the exact official snapshot before loading local evidence', () => {
