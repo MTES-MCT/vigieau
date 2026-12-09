@@ -3,20 +3,12 @@ import { Departement } from '@shared/entities/departement.entity';
 import { SandreZoneAlias } from '@shared/entities/sandre_zone_alias.entity';
 import { SandreZoneSyncState } from '@shared/entities/sandre_zone_sync_state.entity';
 import { ZoneAlerte } from '@shared/entities/zone_alerte.entity';
-import { performance } from 'perf_hooks';
 import { of } from 'rxjs';
 import { DataSource, EntitySchema, getMetadataArgsStorage } from 'typeorm';
 import * as approvedReferences from './sandre-zone-sync-approved-references';
 import * as lkgApprovals from './sandre-zone-lkg-approvals';
 import * as reconciliationActions from './sandre-zone-reconciliation-actions';
 import * as syncApprovals from './sandre-zone-sync-approvals';
-import {
-  fetchSandreMdmZoneRecordEvidence,
-  SANDRE_MDM_PROOF_TIMEOUT_MS,
-  SandreMdmProofBudget,
-  SandreMdmProofDeadlineExceededError,
-  SandreMdmTransientError,
-} from './sandre-mdm-evidence';
 import { fingerprint } from './sandre-zone-reconciliation';
 import { createSandreZoneSnapshot } from './sandre-zone-sync';
 import { ZoneAlerteService } from './zone_alerte.service';
@@ -24,119 +16,6 @@ import { ZoneAlerteService } from './zone_alerte.service';
 describe('ZoneAlerteService Sandre synchronization', () => {
   const department = { id: 65, code: '65' };
   const basin = { id: 7, code: 7 };
-  const mdmBudget = (remainingMs = 30_000): SandreMdmProofBudget => ({
-    expiresAt: remainingMs,
-    signal: new AbortController().signal,
-    remainingMs: jest.fn(() => remainingMs),
-    assertRemaining: jest.fn(() => remainingMs),
-  });
-  const mdmApproval = () => ({
-    approvalId: 'test-mdm-proof',
-    mdmRecords: ['355', '3947', '3948'].map((codeSandre) => ({
-      codeSandre,
-      projectionSha256: '0'.repeat(64),
-      requiredEvolution: null,
-    })),
-    mdmNomenclature: {
-      nid: '282836',
-      nomenclatureCode: '590',
-      title: 'Creation',
-      code: '7',
-      mnemonic: 'Creation',
-      projectionSha256: '0'.repeat(64),
-    },
-  });
-  const mdmRecordProjection = (codeSandre: string) => ({
-    nid: `nid-${codeSandre}`,
-    title: `[${codeSandre}] Test zone`,
-    changed: '1',
-    code: [{ value: codeSandre }],
-    status: [{ nid: '6513' }],
-    evolutionTypes: [],
-    evolutionDates: [],
-    evolutionComments: [],
-    undergoes: [],
-    alternate: [],
-    dateCreated: [],
-    dateUpdated: [],
-  });
-  const mdmRecordBody = (projection: ReturnType<typeof mdmRecordProjection>) =>
-    JSON.stringify({
-      nid: projection.nid,
-      title: projection.title,
-      changed: projection.changed,
-      field_zas_cdzas: projection.code,
-      field_zas_statutzas: projection.status,
-      field_zas_typeevolution: projection.evolutionTypes,
-      field_zas_dateevolution: projection.evolutionDates,
-      field_zas_comevolution: projection.evolutionComments,
-      field_zas_subitevolution: projection.undergoes,
-      field_zas_codealternatif: projection.alternate,
-      field_zas_datecreazas: projection.dateCreated,
-      field_zas_datemajzas: projection.dateUpdated,
-    });
-  const mdmNomenclatureProjection = {
-    nid: '282836',
-    nomenclatureCode: '590',
-    title: 'Creation',
-    code: '7',
-    mnemonic: 'Creation',
-  };
-  const mdmNomenclatureBody = `
-    <article id="node-282836" class="node-nsa_590">
-      <h2>Creation</h2>
-      <div class="field">
-        <div class="field-label">CdElement:</div>
-        <div class="field-item">7</div>
-      </div>
-      <div class="field">
-        <div class="field-label">MnElement:</div>
-        <div class="field-item">Creation</div>
-      </div>
-    </article>
-  `;
-  const exactMdmApproval = () => ({
-    approvalId: 'test-exact-mdm-proof',
-    mdmRecords: ['355', '3947', '3948'].map((codeSandre) => ({
-      codeSandre,
-      projectionSha256: fingerprint(mdmRecordProjection(codeSandre)),
-      requiredEvolution: null,
-    })),
-    mdmNomenclature: {
-      nid: mdmNomenclatureProjection.nid,
-      nomenclatureCode: mdmNomenclatureProjection.nomenclatureCode,
-      title: mdmNomenclatureProjection.title,
-      code: mdmNomenclatureProjection.code,
-      mnemonic: mdmNomenclatureProjection.mnemonic,
-      projectionSha256: fingerprint(mdmNomenclatureProjection),
-    },
-  });
-  const exactMdmResponse = (url: string, driftCode?: string) => {
-    if (url.endsWith('/node/282836')) {
-      return {
-        status: 200,
-        contentType: 'text/html; charset=utf-8',
-        finalUrl: url,
-        body: mdmNomenclatureBody,
-      };
-    }
-    const codeSandre = url.match(/\/([^/]+)\/json$/)?.[1];
-    if (!codeSandre) {
-      throw new Error(`Unexpected MDM test URL ${url}`);
-    }
-    const projection = mdmRecordProjection(codeSandre);
-    return {
-      status: 200,
-      contentType: 'application/json',
-      finalUrl: url,
-      body: mdmRecordBody(
-        codeSandre === driftCode
-          ? { ...projection, title: `${projection.title} drift` }
-          : projection,
-      ),
-    };
-  };
-
   const rawFeature = (overrides: Record<string, any> = {}) => ({
     type: 'Feature',
     properties: {
@@ -765,546 +644,6 @@ describe('ZoneAlerteService Sandre synchronization', () => {
       'Expected exactly one official Sandre genealogy resource',
     );
     expect(harness.httpService.get).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([429, 500, 502, 503, 504])(
-    'classifies exhausted MDM HTTP %s retries as a transient proof failure',
-    async (status) => {
-      const harness = createHarness({
-        httpResponses: [{ status }, { status }, { status }],
-      });
-      const waitForRetry = jest
-        .spyOn(harness.service as any, 'waitForSandreMdmRequestRetry')
-        .mockResolvedValue(undefined);
-      const budget = mdmBudget(1_234);
-      const controller = new AbortController();
-
-      await expect(
-        (harness.service as any).fetchSandreMdmTransport(
-          'https://mdm.sandre.test/id/355/json',
-          'application/json',
-          2 * 1024 * 1024,
-          budget,
-          controller.signal,
-        ),
-      ).rejects.toBeInstanceOf(SandreMdmTransientError);
-      expect(harness.httpService.get).toHaveBeenCalledTimes(3);
-      expect(waitForRetry.mock.calls.map(([attempt]) => attempt)).toEqual([
-        1, 2,
-      ]);
-      expect(harness.httpService.get).toHaveBeenNthCalledWith(
-        1,
-        'https://mdm.sandre.test/id/355/json',
-        expect.objectContaining({ timeout: 1_234, signal: controller.signal }),
-      );
-    },
-  );
-
-  it.each([501, 505])(
-    'returns MDM HTTP %s to strict validation without retrying',
-    async (status) => {
-      const harness = createHarness({ httpResponses: [{ status }] });
-      const waitForRetry = jest.spyOn(
-        harness.service as any,
-        'waitForSandreMdmRequestRetry',
-      );
-      const controller = new AbortController();
-
-      await expect(
-        fetchSandreMdmZoneRecordEvidence(
-          {
-            codeSandre: '355',
-            projectionSha256: '0'.repeat(64),
-            requiredEvolution: null,
-          },
-          (url) =>
-            (harness.service as any).fetchSandreMdmTransport(
-              url,
-              'application/json',
-              2 * 1024 * 1024,
-              mdmBudget(),
-              controller.signal,
-            ),
-        ),
-      ).rejects.toThrow('Invalid Sandre MDM response for zone 355');
-      expect(harness.httpService.get).toHaveBeenCalledTimes(1);
-      expect(waitForRetry).not.toHaveBeenCalled();
-    },
-  );
-
-  it('rejects a response that completes after the MDM proof deadline', async () => {
-    const harness = createHarness({ httpResponses: [{ status: 200 }] });
-    const budget = mdmBudget(1_234);
-    (budget.assertRemaining as jest.Mock)
-      .mockReturnValueOnce(1_234)
-      .mockImplementationOnce(() => {
-        throw new SandreMdmProofDeadlineExceededError();
-      });
-
-    await expect(
-      (harness.service as any).fetchSandreMdmTransport(
-        'https://mdm.sandre.test/id/355/json',
-        'application/json',
-        2 * 1024 * 1024,
-        budget,
-        new AbortController().signal,
-      ),
-    ).rejects.toBeInstanceOf(SandreMdmProofDeadlineExceededError);
-    expect(harness.httpService.get).toHaveBeenCalledTimes(1);
-    expect(harness.httpService.get).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ timeout: 1_234 }),
-    );
-  });
-
-  it('fails closed when the required MDM retry backoff exceeds the deadline', async () => {
-    const harness = createHarness({ httpResponses: [{ status: 503 }] });
-
-    await expect(
-      (harness.service as any).fetchSandreMdmTransport(
-        'https://mdm.sandre.test/id/355/json',
-        'application/json',
-        2 * 1024 * 1024,
-        mdmBudget(250),
-        new AbortController().signal,
-      ),
-    ).rejects.toBeInstanceOf(SandreMdmProofDeadlineExceededError);
-    expect(harness.httpService.get).toHaveBeenCalledTimes(1);
-  });
-
-  it('cancels an MDM request backoff when its proof attempt is aborted', async () => {
-    jest.useFakeTimers();
-    try {
-      const harness = createHarness();
-      const controller = new AbortController();
-      const cancellation = new Error('proof failed elsewhere');
-      const waiting = (harness.service as any).waitForSandreMdmRequestRetry(
-        1,
-        mdmBudget(),
-        controller.signal,
-      );
-      const rejection = expect(waiting).rejects.toBe(cancellation);
-
-      expect(jest.getTimerCount()).toBe(1);
-      controller.abort(cancellation);
-      await rejection;
-      expect(jest.getTimerCount()).toBe(0);
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  it('caps proof retry backoff and fits its last wait inside the remaining budget', async () => {
-    jest.useFakeTimers();
-    try {
-      const harness = createHarness();
-      let cappedSettled = false;
-      const cappedWait = (harness.service as any).waitForSandreMdmProofRetry(
-        100,
-        mdmBudget(15_000),
-      );
-      cappedWait.then(() => {
-        cappedSettled = true;
-      });
-
-      await jest.advanceTimersByTimeAsync(9_999);
-      expect(cappedSettled).toBe(false);
-      await jest.advanceTimersByTimeAsync(1);
-      await cappedWait;
-
-      let finalSettled = false;
-      const finalWait = (harness.service as any).waitForSandreMdmProofRetry(
-        100,
-        mdmBudget(4_000),
-      );
-      finalWait.then(() => {
-        finalSettled = true;
-      });
-      await jest.advanceTimersByTimeAsync(3_998);
-      expect(finalSettled).toBe(false);
-      await jest.advanceTimersByTimeAsync(1);
-      await finalWait;
-
-      expect(finalSettled).toBe(true);
-      expect(jest.getTimerCount()).toBe(0);
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  it('drains slower successful siblings after a transient failure and retries only the missing resource', async () => {
-    const harness = createHarness();
-    const pendingResponses = new Map<
-      string,
-      {
-        url: string;
-        resolve: (response: ReturnType<typeof exactMdmResponse>) => void;
-      }
-    >();
-    const callsByResource = new Map<string, number>();
-    const transport = jest
-      .spyOn(harness.service as any, 'fetchSandreMdmTransport')
-      .mockImplementation(async (url: string) => {
-        const resource = url.endsWith('/node/282836')
-          ? '282836'
-          : url.match(/\/([^/]+)\/json$/)?.[1];
-        if (!resource) {
-          throw new Error(`Unexpected MDM test URL ${url}`);
-        }
-        const call = (callsByResource.get(resource) ?? 0) + 1;
-        callsByResource.set(resource, call);
-        if (resource === '355') {
-          if (call === 1) {
-            throw new SandreMdmTransientError('HTTP 500 for 355');
-          }
-          return exactMdmResponse(url);
-        }
-        return new Promise((resolve) => {
-          pendingResponses.set(resource, { url, resolve });
-        });
-      });
-    const waitForProofRetry = jest
-      .spyOn(harness.service as any, 'waitForSandreMdmProofRetry')
-      .mockResolvedValue(undefined);
-    const proof = (harness.service as any).fetchApprovedSandreMdmEvidence(
-      exactMdmApproval(),
-    );
-
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(transport).toHaveBeenCalledTimes(4);
-    expect(waitForProofRetry).not.toHaveBeenCalled();
-
-    for (const resource of ['3947', '3948', '282836']) {
-      const pending = pendingResponses.get(resource);
-      if (!pending) {
-        throw new Error(`Missing pending MDM test response for ${resource}`);
-      }
-      pending.resolve(exactMdmResponse(pending.url));
-    }
-
-    await expect(proof).resolves.toEqual(
-      expect.objectContaining({
-        zoneRecords: [
-          expect.objectContaining({ codeSandre: '355' }),
-          expect.objectContaining({ codeSandre: '3947' }),
-          expect.objectContaining({ codeSandre: '3948' }),
-        ],
-      }),
-    );
-    expect(Object.fromEntries(callsByResource)).toEqual({
-      '355': 2,
-      '3947': 1,
-      '3948': 1,
-      '282836': 1,
-    });
-    expect(waitForProofRetry).toHaveBeenCalledTimes(1);
-    expect(harness.queryRunner.startTransaction).not.toHaveBeenCalled();
-  });
-
-  it('lets the global deadline abort hanging siblings after a transient-first failure', async () => {
-    jest.useFakeTimers();
-    const monotonicClock = jest
-      .spyOn(performance, 'now')
-      .mockImplementation(() => jest.now());
-    try {
-      const harness = createHarness();
-      const cancelledResources: string[] = [];
-      const transport = jest
-        .spyOn(harness.service as any, 'fetchSandreMdmTransport')
-        .mockImplementation(async (url: string, ...args: any[]) => {
-          const resource = url.endsWith('/node/282836')
-            ? '282836'
-            : url.match(/\/([^/]+)\/json$/)?.[1];
-          if (!resource) {
-            throw new Error(`Unexpected MDM test URL ${url}`);
-          }
-          if (resource === '355') {
-            throw new SandreMdmTransientError('HTTP 500 for 355');
-          }
-          if (resource === '3947') {
-            return exactMdmResponse(url);
-          }
-          const signal = args.at(-1) as AbortSignal;
-          return new Promise((_resolve, reject) => {
-            signal.addEventListener(
-              'abort',
-              () => {
-                cancelledResources.push(resource);
-                reject(signal.reason);
-              },
-              { once: true },
-            );
-          });
-        });
-      const waitForProofRetry = jest.spyOn(
-        harness.service as any,
-        'waitForSandreMdmProofRetry',
-      );
-      const proof = (harness.service as any).fetchApprovedSandreMdmEvidence(
-        exactMdmApproval(),
-      );
-      const rejection = expect(proof).rejects.toBeInstanceOf(
-        SandreMdmProofDeadlineExceededError,
-      );
-
-      await jest.advanceTimersByTimeAsync(0);
-      expect(transport).toHaveBeenCalledTimes(4);
-      expect(cancelledResources).toEqual([]);
-      expect(waitForProofRetry).not.toHaveBeenCalled();
-      await jest.advanceTimersByTimeAsync(SANDRE_MDM_PROOF_TIMEOUT_MS - 1);
-      expect(cancelledResources).toEqual([]);
-      await jest.advanceTimersByTimeAsync(1);
-      await rejection;
-
-      expect(cancelledResources.sort()).toEqual(['282836', '3948']);
-      expect(waitForProofRetry).not.toHaveBeenCalled();
-      expect(jest.getTimerCount()).toBe(0);
-      expect(harness.queryRunner.startTransaction).not.toHaveBeenCalled();
-    } finally {
-      monotonicClock.mockRestore();
-      jest.useRealTimers();
-    }
-  });
-
-  it('accumulates four strictly validated MDM resources beyond five rotating transient attempts', async () => {
-    const harness = createHarness();
-    const successOnCall = new Map([
-      ['355', 1],
-      ['3947', 2],
-      ['3948', 3],
-      ['282836', 7],
-    ]);
-    const callsByResource = new Map<string, number>();
-    const transport = jest
-      .spyOn(harness.service as any, 'fetchSandreMdmTransport')
-      .mockImplementation(async (url: string) => {
-        const resource = url.endsWith('/node/282836')
-          ? '282836'
-          : url.match(/\/([^/]+)\/json$/)?.[1];
-        if (!resource) {
-          throw new Error(`Unexpected MDM test URL ${url}`);
-        }
-        const call = (callsByResource.get(resource) ?? 0) + 1;
-        callsByResource.set(resource, call);
-        if (call < successOnCall.get(resource)!) {
-          throw new SandreMdmTransientError(`HTTP 500 for ${resource}`);
-        }
-        return exactMdmResponse(url);
-      });
-    const waitForProofRetry = jest
-      .spyOn(harness.service as any, 'waitForSandreMdmProofRetry')
-      .mockResolvedValue(undefined);
-
-    await expect(
-      (harness.service as any).fetchApprovedSandreMdmEvidence(
-        exactMdmApproval(),
-      ),
-    ).resolves.toEqual({
-      approvalId: 'test-exact-mdm-proof',
-      zoneRecords: [
-        expect.objectContaining({ codeSandre: '355' }),
-        expect.objectContaining({ codeSandre: '3947' }),
-        expect.objectContaining({ codeSandre: '3948' }),
-      ],
-      nomenclature: expect.objectContaining({
-        projection: mdmNomenclatureProjection,
-      }),
-    });
-
-    expect(Object.fromEntries(callsByResource)).toEqual({
-      '355': 1,
-      '3947': 2,
-      '3948': 3,
-      '282836': 7,
-    });
-    expect(transport).toHaveBeenCalledTimes(13);
-    expect(waitForProofRetry.mock.calls.map(([attempt]) => attempt)).toEqual([
-      1, 2, 3, 4, 5, 6,
-    ]);
-    expect(harness.queryRunner.startTransaction).not.toHaveBeenCalled();
-  });
-
-  it('keeps validated evidence write-once within a proof and revalidates it on the next proof', async () => {
-    const harness = createHarness();
-    const callsByResource = new Map<string, number>();
-    jest
-      .spyOn(harness.service as any, 'fetchSandreMdmTransport')
-      .mockImplementation(async (url: string) => {
-        const resource = url.endsWith('/node/282836')
-          ? '282836'
-          : url.match(/\/([^/]+)\/json$/)?.[1];
-        if (!resource) {
-          throw new Error(`Unexpected MDM test URL ${url}`);
-        }
-        const call = (callsByResource.get(resource) ?? 0) + 1;
-        callsByResource.set(resource, call);
-        if (resource === '3947' && call === 1) {
-          throw new SandreMdmTransientError('HTTP 500 for 3947');
-        }
-        return exactMdmResponse(
-          url,
-          resource === '355' && call === 2 ? '355' : undefined,
-        );
-      });
-    const waitForProofRetry = jest
-      .spyOn(harness.service as any, 'waitForSandreMdmProofRetry')
-      .mockResolvedValue(undefined);
-    const approval = exactMdmApproval();
-
-    await expect(
-      (harness.service as any).fetchApprovedSandreMdmEvidence(approval),
-    ).resolves.toEqual(
-      expect.objectContaining({
-        zoneRecords: expect.arrayContaining([
-          expect.objectContaining({ codeSandre: '355' }),
-        ]),
-      }),
-    );
-    expect(callsByResource.get('355')).toBe(1);
-
-    await expect(
-      (harness.service as any).fetchApprovedSandreMdmEvidence(approval),
-    ).rejects.toThrow('Sandre MDM projection changed for zone 355');
-    expect(callsByResource.get('355')).toBe(2);
-    expect(waitForProofRetry).toHaveBeenCalledTimes(1);
-    expect(harness.queryRunner.startTransaction).not.toHaveBeenCalled();
-  });
-
-  it('aborts all non-completing MDM reads at one wall-clock proof deadline', async () => {
-    jest.useFakeTimers();
-    try {
-      const harness = createHarness();
-      const cancelledUrls: string[] = [];
-      const transport = jest
-        .spyOn(harness.service as any, 'fetchSandreMdmTransport')
-        .mockImplementation(async (url: string, ...args: any[]) => {
-          const signal = args.at(-1) as AbortSignal;
-          return new Promise((_resolve, reject) => {
-            signal.addEventListener(
-              'abort',
-              () => {
-                cancelledUrls.push(url);
-                reject(signal.reason);
-              },
-              { once: true },
-            );
-          });
-        });
-      const proof = (harness.service as any).fetchApprovedSandreMdmEvidence(
-        mdmApproval(),
-      );
-      const rejection = expect(proof).rejects.toBeInstanceOf(
-        SandreMdmProofDeadlineExceededError,
-      );
-
-      await jest.advanceTimersByTimeAsync(0);
-      expect(transport).toHaveBeenCalledTimes(4);
-      expect(jest.getTimerCount()).toBe(1);
-
-      await jest.advanceTimersByTimeAsync(SANDRE_MDM_PROOF_TIMEOUT_MS / 2);
-      expect(cancelledUrls).toHaveLength(0);
-      expect(jest.getTimerCount()).toBe(1);
-      await jest.advanceTimersByTimeAsync(SANDRE_MDM_PROOF_TIMEOUT_MS / 2);
-      await rejection;
-
-      expect(cancelledUrls).toHaveLength(4);
-      expect(jest.getTimerCount()).toBe(0);
-      expect(harness.queryRunner.startTransaction).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  it('does not retry when a transient result wins before sibling validation drift', async () => {
-    const harness = createHarness();
-    const transient = new SandreMdmTransientError('HTTP 500 for 355');
-    let rejectTransient!: (reason: unknown) => void;
-    let resolveValidation!: (response: any) => void;
-    let validationUrl = '';
-    const transport = jest
-      .spyOn(harness.service as any, 'fetchSandreMdmTransport')
-      .mockImplementation(async (url: string, ...args: any[]) => {
-        if (url.endsWith('/355/json')) {
-          return new Promise((_resolve, reject) => {
-            rejectTransient = reject;
-          });
-        }
-        if (url.endsWith('/3947/json')) {
-          validationUrl = url;
-          return new Promise((resolve) => {
-            resolveValidation = resolve;
-          });
-        }
-        const signal = args.at(-1) as AbortSignal;
-        return new Promise((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), {
-            once: true,
-          });
-        });
-      });
-    const waitForProofRetry = jest.spyOn(
-      harness.service as any,
-      'waitForSandreMdmProofRetry',
-    );
-    const proof = (harness.service as any).fetchApprovedSandreMdmEvidence(
-      mdmApproval(),
-    );
-    const rejection = expect(proof).rejects.toThrow(
-      'Incomplete Sandre MDM zone record',
-    );
-
-    expect(transport).toHaveBeenCalledTimes(4);
-    rejectTransient(transient);
-    resolveValidation({
-      status: 200,
-      contentType: 'application/json',
-      finalUrl: validationUrl,
-      body: '{}',
-    });
-    await rejection;
-
-    expect(waitForProofRetry).not.toHaveBeenCalled();
-    expect(transport).toHaveBeenCalledTimes(4);
-  });
-
-  it('cancels sibling MDM reads when a non-transient validation fails first', async () => {
-    const harness = createHarness();
-    const cancelledUrls: string[] = [];
-    const transport = jest
-      .spyOn(harness.service as any, 'fetchSandreMdmTransport')
-      .mockImplementation(async (url: string, ...args: any[]) => {
-        const signal = args.at(-1) as AbortSignal;
-        if (url.endsWith('/355/json')) {
-          return {
-            status: 302,
-            contentType: 'application/json',
-            finalUrl: url,
-            body: '{}',
-          };
-        }
-        return new Promise((_resolve, reject) => {
-          signal.addEventListener(
-            'abort',
-            () => {
-              cancelledUrls.push(url);
-              reject(signal.reason);
-            },
-            { once: true },
-          );
-        });
-      });
-    const approval = mdmApproval();
-
-    await expect(
-      (harness.service as any).fetchApprovedSandreMdmEvidenceAttempt(
-        approval,
-        mdmBudget(),
-      ),
-    ).rejects.toThrow('Invalid Sandre MDM response for zone 355');
-    expect(transport).toHaveBeenCalledTimes(4);
-    expect(cancelledUrls).toHaveLength(3);
-    expect(harness.queryRunner.startTransaction).not.toHaveBeenCalled();
   });
 
   it('rejects an incomplete paginated snapshot before opening a transaction', async () => {
@@ -2061,11 +1400,6 @@ describe('ZoneAlerteService Sandre synchronization', () => {
       sourceType: 'POLYGON',
       targetType: 'MULTIPOLYGON',
     };
-    const mdmEvidence = {
-      approvalId: approval.approvalId,
-      zoneRecords: [],
-      nomenclature: null,
-    };
     const harness = createHarness();
     const geometrySpy = jest
       .spyOn(syncApprovals, 'auditSandreApprovedSyncGeometry')
@@ -2108,7 +1442,6 @@ describe('ZoneAlerteService Sandre synchronization', () => {
       auditDecisions,
       false,
       undefined,
-      mdmEvidence,
     );
 
     expect(auditDecisions).toHaveLength(1);
@@ -2141,7 +1474,6 @@ describe('ZoneAlerteService Sandre synchronization', () => {
         batchId: 'audit-1',
         decisions: new Map([['355:approved-snapshot', audited]]),
       },
-      mdmEvidence,
     );
 
     expect(sourceZone).toEqual(
@@ -2248,7 +1580,6 @@ describe('ZoneAlerteService Sandre synchronization', () => {
         batchId: 'audit-2',
         decisions: new Map([['355:approved-snapshot', postApplyAudit]]),
       },
-      mdmEvidence,
     );
 
     expect(replayDecisions[0]).toEqual(
@@ -2287,7 +1618,6 @@ describe('ZoneAlerteService Sandre synchronization', () => {
           batchId: 'audit-1',
           decisions: new Map([['355:approved-snapshot', audited]]),
         },
-        mdmEvidence,
       ),
     ).rejects.toThrow('materialized target geometry changed');
     expect(partitionSpy).toHaveBeenCalledTimes(1);
@@ -2494,8 +1824,8 @@ describe('ZoneAlerteService Sandre synchronization', () => {
     const frozenSnapshot = createSandreZoneSnapshot(
       [
         rawFeature({
-          gid: 1380,
-          CdZAS: '1380',
+          gid: 3862,
+          CdZAS: '3862',
           LbZAS: 'Zone historique',
           StZAS: 'Gelé',
           DateMajZAS: '2026-08-17',
@@ -2511,9 +1841,9 @@ describe('ZoneAlerteService Sandre synchronization', () => {
       departmentCode: department.code,
       bassinVersantId: basin.id,
       bassinVersantCode: basin.code,
-      idSandre: 1380,
-      codeSandre: '1380',
-      code: '1380',
+      idSandre: 3862,
+      codeSandre: '3862',
+      code: '3862',
       nom: 'Zone historique',
       type: 'SUP',
       ressourceInfluencee: false,
@@ -2570,7 +1900,8 @@ describe('ZoneAlerteService Sandre synchronization', () => {
       sourceCode: feature.codeSandre,
       sourceRelations: [],
     });
-    const mdmProjectionSha256 = '3'.repeat(64);
+    const mdmProjectionSha256 =
+      lkgApprovals.SANDRE_LKG_APPROVALS[0].mdmRecords[0].projectionSha256;
     const approval: lkgApprovals.SandreLkgApproval = {
       approvalId: 'test-lkg-approval',
       departmentCode: department.code,
@@ -2613,21 +1944,6 @@ describe('ZoneAlerteService Sandre synchronization', () => {
       genealogyEvidenceFingerprint,
       operationalReferenceEvidenceFingerprint: referenceEvidence.fingerprint,
       reconciliationStateFingerprint: fingerprint(reconciliationState),
-    };
-    const mdmEvidence = {
-      approvalId: approval.approvalId,
-      zoneRecords: [
-        {
-          codeSandre: feature.codeSandre,
-          url: 'https://mdm.sandre.test/1380/json',
-          byteLength: 1,
-          rawSha256: '4'.repeat(64),
-          projection: 'zone_alert_evolution_v1',
-          projectionSha256: mdmProjectionSha256,
-          requiredEvolution: null,
-        },
-      ],
-      nomenclature: null,
     };
     const sourceZone = {
       id: localZone.id,
@@ -2677,18 +1993,26 @@ describe('ZoneAlerteService Sandre synchronization', () => {
         auditDecisions,
         false,
         undefined,
-        mdmEvidence,
       ),
     ).resolves.toBe(localZone.id);
     expect(auditDecisions).toEqual([
       expect.objectContaining({
-        decisionKey: '1380:approved-lkg',
+        decisionKey: '3862:approved-lkg',
         action: 'RETAIN_APPROVED_LKG',
         outcome: 'observed',
       }),
     ]);
     expect(lockSpy).not.toHaveBeenCalled();
 
+    const newerUnrelatedRelation = {
+      ...genealogyRelations[0],
+      id: 'later',
+      modificationDate: '2026-12-09',
+    };
+    harness.getSandreGenealogyRelations.mockResolvedValue([
+      ...genealogyRelations,
+      newerUnrelatedRelation,
+    ]);
     const safeDecisions: any[] = [];
     await expect(
       (harness.service as any).retainApprovedSandreLkg(
@@ -2702,10 +2026,9 @@ describe('ZoneAlerteService Sandre synchronization', () => {
         {
           batchId: 'audit-1',
           decisions: new Map([
-            ['1380:approved-lkg', auditDecisions[0].evidence],
+            ['3862:approved-lkg', auditDecisions[0].evidence],
           ]),
         },
-        mdmEvidence,
       ),
     ).resolves.toBe(localZone.id);
     expect(safeDecisions[0]).toEqual(
@@ -2713,7 +2036,7 @@ describe('ZoneAlerteService Sandre synchronization', () => {
     );
     expect(lockSpy).toHaveBeenCalledWith(harness.manager, [102], []);
     expect(sourceZone).toEqual(
-      expect.objectContaining({ disabled: false, codeSandre: '1380' }),
+      expect.objectContaining({ disabled: false, codeSandre: '3862' }),
     );
     expect(harness.zoneRepository.save).not.toHaveBeenCalled();
     expect(
@@ -2722,6 +2045,22 @@ describe('ZoneAlerteService Sandre synchronization', () => {
       ),
     ).toBe(false);
 
+    harness.getSandreGenealogyRelations.mockResolvedValueOnce([
+      ...genealogyRelations,
+      { ...newerUnrelatedRelation, parentCode: feature.codeSandre },
+    ]);
+    await expect(
+      (harness.service as any).retainApprovedSandreLkg(
+        harness.manager,
+        department,
+        frozenSnapshot,
+        approval,
+        resolvedInactiveFeatures,
+        [],
+        false,
+      ),
+    ).rejects.toThrow('genealogy evidence changed');
+    expect(harness.httpService.get).not.toHaveBeenCalled();
     referenceSpy.mockResolvedValueOnce({
       ...referenceEvidence,
       fingerprint: 'f'.repeat(64),
@@ -2738,10 +2077,9 @@ describe('ZoneAlerteService Sandre synchronization', () => {
         {
           batchId: 'audit-1',
           decisions: new Map([
-            ['1380:approved-lkg', auditDecisions[0].evidence],
+            ['3862:approved-lkg', auditDecisions[0].evidence],
           ]),
         },
-        mdmEvidence,
       ),
     ).rejects.toThrow('Approved Sandre LKG retention blocked');
 
@@ -2762,10 +2100,9 @@ describe('ZoneAlerteService Sandre synchronization', () => {
         {
           batchId: 'audit-1',
           decisions: new Map([
-            ['1380:approved-lkg', auditDecisions[0].evidence],
+            ['3862:approved-lkg', auditDecisions[0].evidence],
           ]),
         },
-        mdmEvidence,
       ),
     ).rejects.toBe(serializationError);
 
@@ -4003,7 +3340,6 @@ describe('ZoneAlerteService Sandre synchronization', () => {
     expect(audit).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
-      undefined,
       harness.manager,
     );
     expect(harness.manager.query).toHaveBeenCalledWith(
