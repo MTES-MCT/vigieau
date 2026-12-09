@@ -7,6 +7,14 @@ import {
   resolveTarbesLookupOutcome,
 } from "./smoke-browser-tarbes.mjs";
 
+const v1Url = "https://example.test/api/zones?commune=65440";
+const v2Url = "https://example.test/api/zones/v2/?commune=65440";
+const availability = {
+  AEP: { status: "confirmed_none" },
+  SUP: { status: "available" },
+  SOU: { status: "unavailable" },
+};
+
 test("Tarbes browser smoke defaults to adaptive mode", () => {
   assert.equal(parseTarbesCheckMode(undefined), "adaptive");
   assert.equal(parseTarbesCheckMode(""), "adaptive");
@@ -69,29 +77,33 @@ test("recognizes legacy and versioned Tarbes zone lookup URLs", () => {
 
 test("builds dynamic render expectations for every water type", () => {
   assert.deepEqual(
-    buildTarbesSituationExpectations([
-      {
-        id: 3,
-        nom: "Zone AEP vigilance",
-        type: "AEP",
-        niveauGravite: "vigilance",
-      },
-      {
-        id: "2",
-        nom: "  Zone AEP crise  ",
-        type: "AEP",
-        niveauGravite: "crise",
-      },
-      {
-        id: 4,
-        nom: "Zone SUP",
-        type: "SUP",
-        niveauGravite: null,
-      },
-    ]),
+    buildTarbesSituationExpectations(
+      [
+        {
+          id: 3,
+          nom: "Zone AEP vigilance",
+          type: "AEP",
+          niveauGravite: "vigilance",
+        },
+        {
+          id: "2",
+          nom: "  Zone AEP crise  ",
+          type: "AEP",
+          niveauGravite: "crise",
+        },
+        {
+          id: 4,
+          nom: "Zone SUP",
+          type: "SUP",
+          niveauGravite: null,
+        },
+      ],
+      v1Url,
+    ),
     [
       {
         type: "AEP",
+        heading: "restricted",
         zones: [
           {
             id: "2",
@@ -109,6 +121,7 @@ test("builds dynamic render expectations for every water type", () => {
       },
       {
         type: "SUP",
+        heading: "restricted",
         zones: [
           {
             id: "4",
@@ -118,28 +131,85 @@ test("builds dynamic render expectations for every water type", () => {
           },
         ],
       },
-      { type: "SOU", zones: [] },
+      { type: "SOU", zones: [], heading: "unavailable" },
     ],
   );
 });
 
+test("v2 distinguishes confirmed absence, active restrictions and missing data by resource", () => {
+  const zones = [{ id: 1, type: "SUP", niveauGravite: "vigilance" }];
+  const expectations = buildTarbesSituationExpectations(
+    { zones, availability },
+    v2Url,
+  );
+  assert.deepEqual(
+    expectations.map(({ heading }) => heading),
+    ["confirmed_none", "restricted", "unavailable"],
+  );
+  assert.equal(expectations[1].zones[0].severityRank, 1);
+});
+
+test("v2 handles the live empty result and a municipal-only order", () => {
+  const allClear = Object.fromEntries(
+    ["AEP", "SUP", "SOU"].map((type) => [type, { status: "confirmed_none" }]),
+  );
+  const empty = buildTarbesSituationExpectations(
+    { zones: [], availability: allClear },
+    v2Url,
+  );
+  assert.deepEqual(
+    empty.map(({ heading }) => heading),
+    Array(3).fill("confirmed_none"),
+  );
+  const zones = [
+    {
+      id: null,
+      type: "SUP",
+      arreteMunicipalCheminFichier: "https://example.test/arrete.pdf",
+    },
+  ];
+  assert.equal(
+    buildTarbesSituationExpectations({ zones, availability }, v2Url)[1].heading,
+    "municipal",
+  );
+});
+
+test("rejects incomplete or invalid v2 envelopes", () => {
+  for (const payload of [
+    [],
+    { zones: null, availability },
+    { zones: [] },
+    {
+      zones: [],
+      availability: { ...availability, SOU: { status: "unexpected" } },
+    },
+  ]) {
+    assert.throws(
+      () => buildTarbesSituationExpectations(payload, v2Url),
+      /list of zones|availability/,
+    );
+  }
+});
+
 test("rejects malformed Tarbes situation payloads", () => {
   assert.throws(
-    () => buildTarbesSituationExpectations({ zones: [] }),
-    /response is not a list/,
+    () => buildTarbesSituationExpectations({ zones: [] }, v1Url),
+    /list of zones/,
   );
   assert.throws(
     () =>
-      buildTarbesSituationExpectations([
-        { id: 1, type: "UNKNOWN", niveauGravite: null },
-      ]),
+      buildTarbesSituationExpectations(
+        [{ id: 1, type: "UNKNOWN", niveauGravite: null }],
+        v1Url,
+      ),
     /unsupported water type/,
   );
   assert.throws(
     () =>
-      buildTarbesSituationExpectations([
-        { id: 1, type: "AEP", niveauGravite: "catastrophe" },
-      ]),
+      buildTarbesSituationExpectations(
+        [{ id: 1, type: "AEP", niveauGravite: "catastrophe" }],
+        v1Url,
+      ),
     /unsupported severity/,
   );
 });

@@ -43,13 +43,17 @@ export function isTarbesZoneLookupUrl(value) {
   );
 }
 
-export function buildTarbesSituationExpectations(payload) {
+export function buildTarbesSituationExpectations(payload, lookupUrl) {
+  const versioned = new URL(lookupUrl).pathname
+    .replace(/\/$/, "")
+    .endsWith("/v2");
+  const rawZones = versioned ? payload?.zones : payload;
   assert.ok(
-    Array.isArray(payload),
-    "The Tarbes commune response is not a list",
+    Array.isArray(rawZones),
+    "The Tarbes response must contain a list of zones",
   );
 
-  const zones = payload.map((zone) => {
+  const zones = rawZones.map((zone) => {
     assert.ok(
       zone && typeof zone === "object",
       "Tarbes returned an invalid zone",
@@ -58,8 +62,13 @@ export function buildTarbesSituationExpectations(payload) {
       tarbesWaterTypes.includes(zone.type),
       `Tarbes returned an unsupported water type: ${zone.type}`,
     );
+    const municipalOrder =
+      typeof zone.arreteMunicipalCheminFichier === "string" &&
+      zone.arreteMunicipalCheminFichier.length > 0;
     assert.ok(
-      typeof zone.id === "string" || Number.isInteger(zone.id),
+      typeof zone.id === "string" ||
+        Number.isInteger(zone.id) ||
+        (zone.id === null && municipalOrder),
       "Tarbes returned a zone without an identifier",
     );
     assert.ok(
@@ -67,7 +76,8 @@ export function buildTarbesSituationExpectations(payload) {
       `Tarbes returned an unsupported severity: ${zone.niveauGravite}`,
     );
     return {
-      id: String(zone.id),
+      id: zone.id === null ? null : String(zone.id),
+      ...(municipalOrder ? { municipalOrder } : {}),
       name:
         typeof zone.nom === "string"
           ? zone.nom.replace(/\s+/g, " ").trim()
@@ -77,10 +87,32 @@ export function buildTarbesSituationExpectations(payload) {
     };
   });
 
-  return tarbesWaterTypes.map((type) => ({
-    type,
-    zones: zones
+  return tarbesWaterTypes.map((type) => {
+    const matches = zones
       .filter((zone) => zone.type === type)
-      .sort((left, right) => right.severityRank - left.severityRank),
-  }));
+      .sort((left, right) => right.severityRank - left.severityRank);
+    const selected = matches[0];
+    const status = versioned
+      ? payload.availability?.[type]?.status
+      : selected
+        ? "available"
+        : "unavailable";
+    assert.ok(
+      ["available", "confirmed_none", "unavailable"].includes(status),
+      `Missing or invalid Tarbes availability for ${type}: ${status}`,
+    );
+
+    let heading = "unavailable";
+    if (selected?.municipalOrder && selected.id === null) {
+      heading = "municipal";
+    } else if (
+      selected &&
+      (status !== "unavailable" || selected.municipalOrder)
+    ) {
+      heading = "restricted";
+    } else if (status === "confirmed_none") {
+      heading = "confirmed_none";
+    }
+    return { type, zones: matches, heading };
+  });
 }
