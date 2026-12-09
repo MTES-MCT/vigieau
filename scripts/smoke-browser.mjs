@@ -597,7 +597,7 @@ async function selectTarbesWaterType(client, type) {
           bounds.height > 0
         );
       };
-      const select = [...document.querySelectorAll('select#type_eau')]
+      const select = [...document.querySelectorAll('select#situation-water-type')]
         .find(isVisible);
       const type = ${JSON.stringify(type)};
       if (!select || ![...select.options].some((option) => option.value === type)) {
@@ -707,7 +707,7 @@ async function inspectTarbesSituation(client) {
     };
     const header = document.querySelector('.situation-status-header');
     const heading = [...(header?.querySelectorAll('h1') || [])].find(isVisible);
-    const waterType = [...document.querySelectorAll('select#type_eau')]
+    const waterType = [...document.querySelectorAll('select#situation-water-type')]
       .find(isVisible);
     if (!header || !heading || !waterType || !isVisible(header)) return null;
     const normalize = (value) => (value || '').replace(/\\s+/g, ' ').trim();
@@ -729,8 +729,15 @@ async function inspectTarbesSituation(client) {
   })()`);
 }
 
-async function assertTarbesSituationRendering(client, payload) {
-  const expectations = buildTarbesSituationExpectations(payload);
+const tarbesHeadings = {
+  restricted: /\best en\b/i,
+  confirmed_none: /pas concernée par des restrictions/i,
+  unavailable: /ne peuvent pas être confirmées/i,
+  municipal: /arrêté municipal.*publié pour votre commune/i,
+};
+
+async function assertTarbesSituationRendering(client, payload, lookupUrl) {
+  const expectations = buildTarbesSituationExpectations(payload, lookupUrl);
   const rendered = [];
 
   for (const expectation of expectations) {
@@ -781,13 +788,7 @@ async function assertTarbesSituationRendering(client, payload) {
       }
       const expectedClass = `situation-level-${selectedZone?.severityRank ?? 0}`;
       if (!state.headerClasses.includes(expectedClass)) return null;
-      if (selectedZone && !/\best en\b/i.test(state.heading)) return null;
-      if (
-        !selectedZone &&
-        !/pas concern[\u00e9e]e par des restrictions/i.test(state.heading)
-      ) {
-        return null;
-      }
+      if (!tarbesHeadings[expectation.heading].test(state.heading)) return null;
       return state;
     }, `The Tarbes ${expectation.type} situation rendered from the API response`);
 
@@ -948,6 +949,7 @@ async function runTarbesAddressJourney(client) {
     const renderedSituation = await assertTarbesSituationRendering(
       client,
       payload,
+      lookup.url,
     );
     assert.deepEqual(
       fatalErrors,
@@ -1228,6 +1230,7 @@ try {
       }
       if (request?.url && isTarbesZoneLookupUrl(request.url)) {
         zoneLookupResponses.push({
+          url: request.url,
           requestId: event.params.requestId,
           status: event.params.response.status,
           fromServiceWorker: event.params.response.fromServiceWorker,
