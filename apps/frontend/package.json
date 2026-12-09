@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "packageManager": "npm@12.2.1",
   "engines": {
-    "node": "24.22.3",
+    "node": "24.24.0",
     "npm": "12.2.1"
   },
   "allowScripts": {
