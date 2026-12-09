@@ -66,16 +66,9 @@ import {
   SandreGeometryAudit,
 } from './sandre-zone-geometry';
 import {
-  fetchSandreMdmNomenclatureEvidence,
-  fetchSandreMdmZoneRecordEvidence,
-  loadSandreMdmProofWithRetry,
-  SandreMdmNomenclatureEvidence,
-  SandreMdmProofBudget,
-  SandreMdmProofDeadlineExceededError,
-  SandreMdmTransportResponse,
-  SandreMdmTransientError,
-  SandreMdmZoneRecordEvidence,
-} from './sandre-mdm-evidence';
+  historicalSandreNomenclatureEvidence,
+  historicalSandreZoneEvidence,
+} from './sandre-historical-evidence';
 import {
   applySandreApprovedPartitionReferences,
   assertSandreApprovedOneToOneApplied,
@@ -106,14 +99,8 @@ const SANDRE_HTTP_TIMEOUT_MS = 30 * 1000;
 const SANDRE_GENEALOGY_CACHE_MS = 10 * 60 * 1000;
 const SANDRE_GENEALOGY_METADATA_MAX_BYTES = 1024 * 1024;
 const SANDRE_GENEALOGY_CSV_MAX_BYTES = 20 * 1024 * 1024;
-const SANDRE_MDM_REQUEST_ATTEMPTS = 3;
-const SANDRE_MDM_REQUEST_TIMEOUT_MS = 60_000;
-const SANDRE_MDM_REQUEST_RETRY_BASE_MS = 250;
-const SANDRE_MDM_PROOF_RETRY_BASE_MS = 2_000;
-const SANDRE_MDM_PROOF_RETRY_MAX_MS = 10_000;
 const SANDRE_TRANSACTION_MAX_ATTEMPTS = 3;
 const SANDRE_TRANSACTION_RETRY_BASE_MS = 50;
-const SANDRE_MDM_TRANSIENT_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
 const SANDRE_VALID_STATUS = 'Validé';
 const SANDRE_ZONE_SELECT = {
   id: true,
@@ -225,22 +212,6 @@ interface SandreApprovedAuditEvidence {
   batchId: string;
   decisions: Map<string, Record<string, unknown>>;
 }
-
-interface SandreApprovedMdmEvidence {
-  approvalId: string;
-  zoneRecords: SandreMdmZoneRecordEvidence[];
-  nomenclature: SandreMdmNomenclatureEvidence | null;
-}
-
-interface SandreApprovedMdmEvidenceAccumulator {
-  zoneRecords: Array<SandreMdmZoneRecordEvidence | undefined>;
-  nomenclature: SandreMdmNomenclatureEvidence | null | undefined;
-}
-
-type SandreMdmProofApproval = Pick<
-  SandreApprovedSyncSnapshot,
-  'approvalId' | 'mdmRecords' | 'mdmNomenclature'
->;
 
 interface SandreApprovedSourceIdentityEvidence {
   matchType: 'canonical' | 'legacy_gid';
@@ -896,30 +867,12 @@ export class ZoneAlerteService {
     if (syncMode === 'audit') {
       await this.recordSandreObservation(depCode, snapshot, startedAt);
       try {
-        const approvedSnapshot = findSandreApprovedSyncSnapshot(
-          depCode,
-          snapshot,
-        );
-        const lkgApproval = findSandreLkgApproval(depCode, snapshot);
-        if (approvedSnapshot && lkgApproval) {
-          throw new Error(
-            `Multiple Sandre approvals match department ${depCode}`,
-          );
-        }
-        const mdmApproval = approvedSnapshot ?? lkgApproval;
-        const approvedMdmEvidence = mdmApproval
-          ? await this.fetchApprovedSandreMdmEvidence(mdmApproval)
-          : undefined;
         const preflight = await this.createSandreSnapshotPreflight(
           this.dataSource.manager,
           depCode,
           snapshot,
         );
-        const decisions = await this.createAuditDecisions(
-          snapshot,
-          preflight,
-          approvedMdmEvidence,
-        );
+        const decisions = await this.createAuditDecisions(snapshot, preflight);
         await this.persistSandreDecisions(
           this.dataSource,
           depCode,
@@ -953,26 +906,11 @@ export class ZoneAlerteService {
 
     let application: SandreSnapshotApplication;
     try {
-      const approvedSnapshot = findSandreApprovedSyncSnapshot(
-        depCode,
-        snapshot,
-      );
-      const lkgApproval = findSandreLkgApproval(depCode, snapshot);
-      if (approvedSnapshot && lkgApproval) {
-        throw new Error(
-          `Multiple Sandre approvals match department ${depCode}`,
-        );
-      }
-      const mdmApproval = approvedSnapshot ?? lkgApproval;
-      const approvedMdmEvidence = mdmApproval
-        ? await this.fetchApprovedSandreMdmEvidence(mdmApproval)
-        : undefined;
       application = await this.applySandreSnapshot(
         depCode,
         snapshot,
         startedAt,
         batchId,
-        approvedMdmEvidence,
       );
     } catch (error) {
       const decisions =
@@ -1278,7 +1216,6 @@ export class ZoneAlerteService {
     departement: Departement,
     snapshot: SandreZoneSnapshot,
     startedAt: Date,
-    approvedMdmEvidence?: SandreApprovedMdmEvidence,
   ): Promise<void> {
     const previous = await this.loadLatestSandreAuditBatch(
       manager,
@@ -1303,7 +1240,6 @@ export class ZoneAlerteService {
     const decisions = await this.createAuditDecisions(
       snapshot,
       preflight,
-      approvedMdmEvidence,
       manager,
     );
     const auditBatchId = await this.startSandreBatch(
@@ -1625,7 +1561,6 @@ export class ZoneAlerteService {
   private async createAuditDecisions(
     snapshot: SandreZoneSnapshot,
     preflight: SandreSnapshotPreflight,
-    approvedMdmEvidence?: SandreApprovedMdmEvidence,
     manager: EntityManager = this.dataSource.manager,
   ): Promise<SandreSyncDecisionDraft[]> {
     const decisions: SandreSyncDecisionDraft[] = snapshot.features.map(
@@ -1718,7 +1653,6 @@ export class ZoneAlerteService {
         undefined,
         undefined,
         undefined,
-        approvedMdmEvidence,
         new Set<number>(),
       );
     } catch (error) {
@@ -1892,7 +1826,6 @@ export class ZoneAlerteService {
     snapshot: SandreZoneSnapshot,
     snapshotStartedAt: Date,
     batchId: string | null = null,
-    approvedMdmEvidence?: SandreApprovedMdmEvidence,
   ): Promise<SandreSnapshotApplication> {
     let lastError: unknown;
     for (
@@ -1906,7 +1839,6 @@ export class ZoneAlerteService {
           snapshot,
           snapshotStartedAt,
           batchId,
-          approvedMdmEvidence,
         );
       } catch (error) {
         lastError = error;
@@ -2000,7 +1932,6 @@ export class ZoneAlerteService {
     snapshot: SandreZoneSnapshot,
     snapshotStartedAt: Date,
     batchId: string | null = null,
-    approvedMdmEvidence?: SandreApprovedMdmEvidence,
   ): Promise<SandreSnapshotApplication> {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
@@ -2094,7 +2025,6 @@ export class ZoneAlerteService {
           departement,
           snapshot,
           snapshotStartedAt,
-          approvedMdmEvidence,
         );
       }
       const approvedAuditEvidence =
@@ -2208,7 +2138,6 @@ export class ZoneAlerteService {
           operationalDisabledSources,
           genealogyLoad,
           approvedAuditEvidence,
-          approvedMdmEvidence,
           retainedLkgZoneIds,
         );
       recomputeRequired ||= operationalReferencesReconciled;
@@ -2436,7 +2365,6 @@ export class ZoneAlerteService {
     operationalDisabledSources?: OperationalDisabledZoneSource[],
     genealogyLoad?: SandreGenealogyLoad,
     approvedAuditEvidence?: SandreApprovedAuditEvidence,
-    approvedMdmEvidence?: SandreApprovedMdmEvidence,
     retainedLkgZoneIds: Set<number> = new Set<number>(),
   ): Promise<boolean> {
     const resolvedInactiveZoneIds = new Set(
@@ -2564,6 +2492,15 @@ export class ZoneAlerteService {
     );
 
     const lkgApproval = findSandreLkgApproval(departement.code, snapshot);
+    const approvedSnapshot = findSandreApprovedSyncSnapshot(
+      departement.code,
+      snapshot,
+    );
+    if (approvedSnapshot && lkgApproval) {
+      throw new Error(
+        `Multiple Sandre approvals match department ${departement.code}`,
+      );
+    }
     if (lkgApproval) {
       const retainedZoneId = await this.retainApprovedSandreLkg(
         manager,
@@ -2574,7 +2511,6 @@ export class ZoneAlerteService {
         decisions,
         apply,
         approvedAuditEvidence,
-        approvedMdmEvidence,
         genealogyLoad,
       );
       activeZoneIds.add(retainedZoneId);
@@ -2585,10 +2521,6 @@ export class ZoneAlerteService {
     }
 
     let approvedReferencesReconciled = false;
-    const approvedSnapshot = findSandreApprovedSyncSnapshot(
-      departement.code,
-      snapshot,
-    );
     if (approvedSnapshot) {
       approvedReferencesReconciled =
         await this.reconcileApprovedSandreSnapshotMappings(
@@ -2601,7 +2533,6 @@ export class ZoneAlerteService {
           decisions,
           apply,
           approvedAuditEvidence,
-          approvedMdmEvidence,
         );
       const approvedCodes = new Set(
         approvedSnapshot.mappings.map((mapping) => mapping.sourceCode),
@@ -2958,7 +2889,6 @@ export class ZoneAlerteService {
     decisions: SandreSyncDecisionDraft[],
     apply: boolean,
     approvedAuditEvidence?: SandreApprovedAuditEvidence,
-    approvedMdmEvidence?: SandreApprovedMdmEvidence,
     genealogyLoad?: SandreGenealogyLoad,
   ): Promise<number> {
     const decisionKey = `${approval.feature.codeSandre}:approved-lkg`;
@@ -3027,16 +2957,24 @@ export class ZoneAlerteService {
           relation.parentCode === approval.feature.codeSandre ||
           relation.childCode === approval.feature.codeSandre,
       );
-      const genealogyLatestDate = relations
+      // Compare the historical audit with the same period. New relationships
+      // involving this zone are checked against the entire current file above.
+      const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+      const historicalRelations = relations.filter(
+        ({ modificationDate }) =>
+          !isoDate.test(modificationDate ?? '') ||
+          modificationDate <= approval.genealogyLatestDate,
+      );
+      const genealogyLatestDate = historicalRelations
         .map((relation) => relation.modificationDate)
         .filter(
           (value): value is string =>
-            typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value),
+            typeof value === 'string' && isoDate.test(value),
         )
         .sort()
         .at(-1);
       const genealogyEvidenceFingerprint = fingerprint({
-        relationCount: relations.length,
+        relationCount: historicalRelations.length,
         latestModificationDate: genealogyLatestDate ?? null,
         sourceCode: approval.feature.codeSandre,
         sourceRelations,
@@ -3049,23 +2987,11 @@ export class ZoneAlerteService {
         throw new Error('approved LKG genealogy evidence changed');
       }
 
-      if (
-        !approvedMdmEvidence ||
-        approvedMdmEvidence.approvalId !== approval.approvalId ||
-        approvedMdmEvidence.nomenclature !== null ||
-        approvedMdmEvidence.zoneRecords.some(
-          (record) => record.requiredEvolution !== null,
-        )
-      ) {
-        throw new Error('approved LKG MDM evidence is missing');
-      }
-      const mdmRecords = approvedMdmEvidence.zoneRecords
-        .map((record) => ({
-          codeSandre: record.codeSandre,
-          projectionSha256: record.projectionSha256,
-          requiredEvolution: null,
-        }))
-        .sort((left, right) => left.codeSandre.localeCompare(right.codeSandre));
+      const mdmRecords = approval.mdmRecords.map((record) => ({
+        codeSandre: record.codeSandre,
+        projectionSha256: historicalSandreZoneEvidence(record).projectionSha256,
+        requiredEvolution: null,
+      }));
       const observation = {
         departmentCode: departement.code,
         snapshot: {
@@ -3292,7 +3218,6 @@ export class ZoneAlerteService {
     decisions: SandreSyncDecisionDraft[],
     apply: boolean,
     approvedAuditEvidence?: SandreApprovedAuditEvidence,
-    approvedMdmEvidence?: SandreApprovedMdmEvidence,
   ): Promise<boolean> {
     if (apply && !approvedAuditEvidence) {
       throw new Error('Missing exact Sandre audit evidence for safe mode');
@@ -3353,14 +3278,6 @@ export class ZoneAlerteService {
       };
     });
 
-    if (
-      !approvedMdmEvidence ||
-      approvedMdmEvidence.approvalId !== approval.approvalId
-    ) {
-      throw new SandreDepartmentBlockedError(
-        `Missing preloaded MDM evidence for ${approval.approvalId}`,
-      );
-    }
     if (apply) {
       await lockSandreApprovedSyncReferences(
         manager,
@@ -3382,17 +3299,11 @@ export class ZoneAlerteService {
         ),
       );
     }
-    const stableMdmEvidence = approvedMdmEvidence.zoneRecords.map((record) => ({
-      codeSandre: record.codeSandre,
-      projection: record.projection,
-      projectionSha256: record.projectionSha256,
-      requiredEvolution: record.requiredEvolution,
-    }));
-    const stableMdmNomenclature = approvedMdmEvidence.nomenclature
-      ? {
-          projection: approvedMdmEvidence.nomenclature.projection,
-          projectionSha256: approvedMdmEvidence.nomenclature.projectionSha256,
-        }
+    const stableMdmEvidence = approval.mdmRecords.map(
+      historicalSandreZoneEvidence,
+    );
+    const stableMdmNomenclature = approval.mdmNomenclature
+      ? historicalSandreNomenclatureEvidence(approval.mdmNomenclature)
       : null;
 
     let referencesReconciled = false;
@@ -3675,7 +3586,10 @@ export class ZoneAlerteService {
           migrationLineage: migrationLineage ?? null,
           observedSourceIdentity: auditedSourceIdentity,
           approvalFingerprint,
-          mdmTransportEvidence: approvedMdmEvidence,
+          historicalMdmEvidence: {
+            zoneRecords: stableMdmEvidence,
+            nomenclature: stableMdmNomenclature,
+          },
         },
       });
     }
@@ -3709,305 +3623,6 @@ export class ZoneAlerteService {
     return row?.lineage
       ? parseSandreApprovedReferenceEvidence(row.lineage)
       : undefined;
-  }
-
-  private async fetchApprovedSandreMdmEvidence(
-    approval: SandreMdmProofApproval,
-  ): Promise<SandreApprovedMdmEvidence> {
-    // A proof call validates each resource once; retries only fill missing slots.
-    const accumulatedEvidence: SandreApprovedMdmEvidenceAccumulator = {
-      zoneRecords: approval.mdmRecords.map(() => undefined),
-      nomenclature: approval.mdmNomenclature ? undefined : null,
-    };
-    return loadSandreMdmProofWithRetry(
-      (budget) =>
-        this.fetchApprovedSandreMdmEvidenceAttempt(
-          approval,
-          budget,
-          accumulatedEvidence,
-        ),
-      (attempt, budget) => this.waitForSandreMdmProofRetry(attempt, budget),
-    );
-  }
-
-  private async fetchApprovedSandreMdmEvidenceAttempt(
-    approval: SandreMdmProofApproval,
-    budget: SandreMdmProofBudget,
-    accumulatedEvidence: SandreApprovedMdmEvidenceAccumulator = {
-      zoneRecords: approval.mdmRecords.map(() => undefined),
-      nomenclature: approval.mdmNomenclature ? undefined : null,
-    },
-  ): Promise<SandreApprovedMdmEvidence> {
-    budget.assertRemaining('before loading the approved resources');
-    const controller = new AbortController();
-    const attemptCancellation = new Error('Sandre MDM proof attempt cancelled');
-    const cancelAttemptAtProofDeadline = () => {
-      controller.abort(this.sandreMdmCancellationError(budget.signal));
-    };
-    if (budget.signal.aborted) {
-      cancelAttemptAtProofDeadline();
-    } else {
-      budget.signal.addEventListener('abort', cancelAttemptAtProofDeadline, {
-        once: true,
-      });
-    }
-    const abortSiblingsOnNonRetryableFailure = <T>(
-      resource: Promise<T>,
-    ): Promise<T> =>
-      resource.catch((error) => {
-        if (
-          error !== attemptCancellation &&
-          !(error instanceof SandreMdmTransientError) &&
-          !budget.signal.aborted
-        ) {
-          controller.abort(attemptCancellation);
-        }
-        throw error;
-      });
-    const zoneRecordPromises = approval.mdmRecords.flatMap(
-      (expectation, index) =>
-        accumulatedEvidence.zoneRecords[index] !== undefined
-          ? []
-          : [
-              abortSiblingsOnNonRetryableFailure(
-                fetchSandreMdmZoneRecordEvidence(expectation, (url) =>
-                  this.fetchSandreMdmTransport(
-                    url,
-                    'application/json',
-                    2 * 1024 * 1024,
-                    budget,
-                    controller.signal,
-                  ),
-                ).then((evidence) => {
-                  if (accumulatedEvidence.zoneRecords[index] !== undefined) {
-                    throw new Error(
-                      `Sandre MDM zone ${expectation.codeSandre} was validated more than once`,
-                    );
-                  }
-                  accumulatedEvidence.zoneRecords[index] = evidence;
-                  return evidence;
-                }),
-              ),
-            ],
-    );
-    const nomenclaturePromises =
-      approval.mdmNomenclature && accumulatedEvidence.nomenclature === undefined
-        ? [
-            abortSiblingsOnNonRetryableFailure(
-              fetchSandreMdmNomenclatureEvidence(
-                approval.mdmNomenclature,
-                (url) =>
-                  this.fetchSandreMdmTransport(
-                    url,
-                    'text/html,application/xhtml+xml;q=0.9',
-                    512 * 1024,
-                    budget,
-                    controller.signal,
-                  ),
-              ).then((evidence) => {
-                if (accumulatedEvidence.nomenclature !== undefined) {
-                  throw new Error(
-                    'Sandre MDM nomenclature was validated more than once',
-                  );
-                }
-                accumulatedEvidence.nomenclature = evidence;
-                return evidence;
-              }),
-            ),
-          ]
-        : [];
-    const resourcePromises = [...zoneRecordPromises, ...nomenclaturePromises];
-    try {
-      await Promise.all(resourcePromises);
-      budget.assertRemaining('after validating the approved resources');
-      const zoneRecords = accumulatedEvidence.zoneRecords.filter(
-        (record): record is SandreMdmZoneRecordEvidence => record !== undefined,
-      );
-      if (zoneRecords.length !== approval.mdmRecords.length) {
-        throw new Error('Incomplete accumulated Sandre MDM zone evidence');
-      }
-      if (
-        approval.mdmNomenclature &&
-        accumulatedEvidence.nomenclature === undefined
-      ) {
-        throw new Error('Incomplete accumulated Sandre MDM nomenclature');
-      }
-      return {
-        approvalId: approval.approvalId,
-        zoneRecords,
-        nomenclature: accumulatedEvidence.nomenclature ?? null,
-      };
-    } catch (error) {
-      if (!(error instanceof SandreMdmTransientError)) {
-        controller.abort(attemptCancellation);
-      }
-      const settledResources = await Promise.allSettled(resourcePromises);
-      const nonRetryableFailure = settledResources.find(
-        (result): result is PromiseRejectedResult =>
-          result.status === 'rejected' &&
-          result.reason !== attemptCancellation &&
-          !(result.reason instanceof SandreMdmTransientError),
-      );
-      if (nonRetryableFailure) {
-        throw nonRetryableFailure.reason;
-      }
-      throw error;
-    } finally {
-      budget.signal.removeEventListener('abort', cancelAttemptAtProofDeadline);
-    }
-  }
-
-  private async fetchSandreMdmTransport(
-    url: string,
-    accept: string,
-    maximumBytes: number,
-    budget: SandreMdmProofBudget,
-    signal: AbortSignal,
-  ): Promise<SandreMdmTransportResponse> {
-    for (let attempt = 1; attempt <= SANDRE_MDM_REQUEST_ATTEMPTS; attempt++) {
-      if (signal.aborted) {
-        throw this.sandreMdmCancellationError(signal);
-      }
-      const timeout = Math.min(
-        SANDRE_MDM_REQUEST_TIMEOUT_MS,
-        budget.assertRemaining(`before requesting ${url}`),
-      );
-      let response;
-      try {
-        response = await firstValueFrom(
-          this.httpService.get(url, {
-            headers: { accept, 'accept-language': 'fr' },
-            responseType: 'text',
-            timeout,
-            signal,
-            maxRedirects: 0,
-            maxContentLength: maximumBytes,
-            maxBodyLength: maximumBytes,
-            transformResponse: [(body) => body],
-            validateStatus: () => true,
-          }),
-        );
-      } catch (error) {
-        if (signal.aborted) {
-          throw this.sandreMdmCancellationError(signal);
-        }
-        budget.assertRemaining(`while requesting ${url}`, error);
-        const code =
-          error && typeof error === 'object' && 'code' in error
-            ? String(error.code)
-            : '';
-        const transient = [
-          'ECONNABORTED',
-          'ECONNRESET',
-          'ECONNREFUSED',
-          'EAI_AGAIN',
-          'ENETUNREACH',
-          'ETIMEDOUT',
-        ].includes(code);
-        if (!transient) {
-          throw error;
-        }
-        if (attempt === SANDRE_MDM_REQUEST_ATTEMPTS) {
-          throw new SandreMdmTransientError(
-            `Transient Sandre MDM transport failure for ${url}`,
-            error,
-          );
-        }
-        await this.waitForSandreMdmRequestRetry(attempt, budget, signal);
-        continue;
-      }
-      budget.assertRemaining(`after requesting ${url}`);
-      if (SANDRE_MDM_TRANSIENT_HTTP_STATUSES.has(response.status)) {
-        if (attempt === SANDRE_MDM_REQUEST_ATTEMPTS) {
-          throw new SandreMdmTransientError(
-            `Transient Sandre MDM HTTP ${response.status} for ${url}`,
-          );
-        }
-        await this.waitForSandreMdmRequestRetry(attempt, budget, signal);
-        continue;
-      }
-      return {
-        status: response.status,
-        contentType:
-          typeof response.headers?.['content-type'] === 'string'
-            ? response.headers['content-type']
-            : null,
-        finalUrl:
-          response.request?.res?.responseUrl ??
-          response.request?.responseURL ??
-          url,
-        body: typeof response.data === 'string' ? response.data : '',
-      };
-    }
-    throw new Error('Sandre MDM request retry budget exhausted');
-  }
-
-  private async waitForSandreMdmRequestRetry(
-    attempt: number,
-    budget: SandreMdmProofBudget,
-    signal: AbortSignal,
-  ): Promise<void> {
-    await this.waitForSandreMdmDelay(
-      SANDRE_MDM_REQUEST_RETRY_BASE_MS * 2 ** (attempt - 1),
-      budget,
-      signal,
-    );
-  }
-
-  private async waitForSandreMdmProofRetry(
-    attempt: number,
-    budget: SandreMdmProofBudget,
-  ): Promise<void> {
-    await this.waitForSandreMdmDelay(
-      Math.min(
-        SANDRE_MDM_PROOF_RETRY_BASE_MS *
-          2 ** Math.min(Math.max(0, attempt - 1), 3),
-        SANDRE_MDM_PROOF_RETRY_MAX_MS,
-      ),
-      budget,
-      budget.signal,
-      true,
-    );
-  }
-
-  private async waitForSandreMdmDelay(
-    delayMs: number,
-    budget: SandreMdmProofBudget,
-    signal?: AbortSignal,
-    fitWithinBudget = false,
-  ): Promise<void> {
-    if (signal?.aborted) {
-      throw this.sandreMdmCancellationError(signal);
-    }
-    const remainingMs = budget.assertRemaining('before retry backoff');
-    let effectiveDelayMs = delayMs;
-    if (effectiveDelayMs >= remainingMs) {
-      if (!fitWithinBudget) {
-        throw new SandreMdmProofDeadlineExceededError(
-          'Sandre MDM proof deadline leaves no room for the required backoff',
-        );
-      }
-      effectiveDelayMs = Math.max(0, remainingMs - 1);
-    }
-    await new Promise<void>((resolve, reject) => {
-      const onAbort = () => {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onAbort);
-        reject(this.sandreMdmCancellationError(signal!));
-      };
-      const timer = setTimeout(() => {
-        signal?.removeEventListener('abort', onAbort);
-        resolve();
-      }, effectiveDelayMs);
-      signal?.addEventListener('abort', onAbort, { once: true });
-    });
-    budget.assertRemaining('after retry backoff');
-  }
-
-  private sandreMdmCancellationError(signal: AbortSignal): Error {
-    return signal.reason instanceof Error
-      ? signal.reason
-      : new Error('Sandre MDM proof attempt cancelled');
   }
 
   private async lockOperationalParentsForSandreSources(
