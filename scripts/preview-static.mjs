@@ -22,6 +22,7 @@ export function staticPreview({ appDirectory = process.cwd(), publicDirectory = 
   // Resolve the app's declared runtime dependency, including after PROJECT_DIR
   // extraction. This script is copied beside public/, outside the served tree.
   const require = createRequire(join(resolve(appDirectory), 'package.json'));
+  const isPublicSite = require('./package.json').name === 'vigieau_frontend';
   const serve = require('sirv')(publicDirectory, {
     single: true,
     etag: true,
@@ -40,6 +41,10 @@ export function staticPreview({ appDirectory = process.cwd(), publicDirectory = 
       pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
     } catch {
       response.writeHead(400, { 'Cache-Control': 'no-store' });
+      return response.end();
+    }
+    if (isPublicSite && /^\/(?:emails(?:\/smgc)?(?:\/index\.html|\/)?|emails_popcorn\.png|logo_grand_chambery\.svg|logo_smgc_veolia\.png)$/.test(pathname)) {
+      response.writeHead(410, { 'Cache-Control': 'no-store' });
       return response.end();
     }
     if (/\.map(?:\.(?:gz|br))?$/i.test(pathname) || pathname.split('/').some(part => part.startsWith('.') && part !== '.well-known')) {

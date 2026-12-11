@@ -11,7 +11,7 @@ const userRow = (email) => cy.contains('.fr-table td', email).closest('tr');
 
 function showUsers(fromMenu = false) {
   if (fromMenu) {
-    cy.get('.fr-header__tools-links').contains('a', 'Mon compte').click();
+    cy.contains('.fr-header .fr-nav button', 'Mon compte').click();
     cy.get('#account-menu-list').contains('a', 'Mon département').click();
   } else {
     cy.visit('/mon-departement');

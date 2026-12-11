@@ -7,8 +7,6 @@ const publicRoutes = [
   '/cookies',
   '/donnees-personnelles',
   '/donnees',
-  '/emails',
-  '/emails/smgc',
 ];
 
 const normalizeText = (value) => value
@@ -61,12 +59,14 @@ describe('Contenus partagés accessibles', () => {
         }
       });
 
-      cy.get('img').each(($image) => {
-        expect($image[0].hasAttribute('alt')).to.equal(true);
-        expect(
-          ($image[0].getAttribute('title') || '').trim(),
-          `${route}: ${$image[0].getAttribute('src')} ne doit pas avoir de title pertinent ou redondant`,
-        ).to.equal('');
+      cy.document().should((doc) => {
+        for (const image of doc.images) {
+          expect(image.hasAttribute('alt')).to.equal(true);
+          expect(
+            (image.getAttribute('title') || '').trim(),
+            `${route}: ${image.getAttribute('src')} ne doit pas avoir de title pertinent ou redondant`,
+          ).to.equal('');
+        }
       });
     });
   }

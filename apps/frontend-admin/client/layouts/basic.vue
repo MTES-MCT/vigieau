@@ -8,118 +8,74 @@ const runTimeConfig = useRuntimeConfig().public;
 const authStore = useAuthStore();
 const contextStore = useContextStore();
 const serviceTitle = runTimeConfig.appName as string;
-const logoText = ['République', 'Française'];
+const logoText = [
+  'Ministère',
+  'de la Transition',
+  'écologique,',
+  'de la Biodiversité',
+  'et des Négociations',
+  'internationales',
+  'sur le climat et la nature',
+];
+const serviceDescription = 'Saisir et gérer les arrêtés de restriction des usages de l’eau';
+const skipLinks = [
+  { id: 'main-content', text: 'Contenu' },
+  { id: 'footer', text: 'Pied de page' },
+];
 const modalSchemeOpened = ref(false);
 const schemeFormRef = ref(null);
 const { theme, scheme, setScheme } = useScheme() as any;
 const accountOpened = ref(false);
 const route = useRoute();
-const showAlerts = computed(() => route.path !== '/connexion' && route.path !== '/');
-const quickLinks: Ref<any[]> = ref([]);
-const navItems: Ref<any[]> = ref([]);
+const showAlerts = computed(() => authStore.user && route.path !== '/connexion' && route.path !== '/');
+const managesDecrees = computed(() => ['mte', 'departement'].includes(authStore.user?.role ?? ''));
+const managementLinks = computed(() => {
+  const links = [];
+  if (managesDecrees.value) {
+    links.push(
+      { text: 'Gestion des arrêtés cadre', to: '/arrete-cadre' },
+      { text: 'Gestion des arrêtés de restriction', to: '/arrete-restriction' },
+    );
+  }
+  if (authStore.isMte) {
+    links.push({ text: 'Journal d’activité', to: '/journal-activite' });
+  }
+  return links;
+});
 
-const logout = function () {
+const logout = () => {
   authStore.logout();
   contextStore.resetContext();
   navigateTo('/api/auth/logout', { external: true });
 };
 
-const a11yCompliance: string = 'Non conforme';
-const accountOptions = (icon: boolean) => {
-  const links = [];
-  if (['mte', 'departement'].includes(authStore.user?.role)) {
-    links.push({
-      text: 'Gestion des arrêtés municipaux',
-      onclick: () => {
-        navigateTo('/arrete-municipal');
-      },
-      icon: icon ? 'ri-article-fill' : null,
-    });
-    links.push({
-      text: 'Mon département',
-      onclick: () => {
-        navigateTo('/mon-departement');
-      },
-      icon: icon ? 'ri-settings-3-line' : null,
-    });
+const closeNavigation = (hideMobileMenu: () => void) => {
+  accountOpened.value = false;
+  if (document.getElementById('header-navigation')?.classList.contains('fr-modal--opened')) {
+    hideMobileMenu();
   }
-  links.push({
-    text: "Paramètres d'affichage",
-    onclick: () => {
-      modalSchemeOpened.value = true;
-    },
-    icon: icon ? 'ri-sun-fill' : null,
-  });
-  links.push({
-    text: 'Déconnexion',
-    onclick: logout,
-    icon: icon ? 'ri-logout-box-r-line' : null,
-  });
-  return links;
 };
-const loadQuickLinks = async () => {
-  const isAuthenticated = await authStore.isAuthenticated;
-  const links = [];
-  if (isAuthenticated && ['mte', 'departement'].includes(authStore.user?.role)) {
-    links.push({
-      label: 'Gestion des arrêtés cadre',
-      to: '/arrete-cadre',
-    });
-    links.push({
-      label: 'Gestion des arrêtés de restriction',
-      to: '/arrete-restriction',
-    });
-  }
-  if (isAuthenticated && authStore.isMte) {
-    links.push({ label: 'Journal d’activité', to: '/journal-activite' });
-  }
-  if (isAuthenticated) {
-    links.push({
-      label: 'Mon compte',
-      icon: 'ri-account-circle-fill',
-      to: '#',
-      onclick: ($event) => {
-        $event?.preventDefault();
-        accountOpened.value = !accountOpened.value;
-        setTimeout(() => {
-          const buttons = document.querySelector('.fr-header .fr-btns-group');
-          const menu = document.querySelector('.fr-header__menu-list-link');
-          const menuWidth = menu?.getElementsByClassName('fr-menu__list')[0].getBoundingClientRect().width;
-          if (!buttons || !menu || !menuWidth) {
-            return;
-          }
-          menu.style.right = document.body.clientWidth - buttons.getBoundingClientRect().right + menuWidth + 'px';
-        });
-      },
-    });
-  }
-  quickLinks.value = links;
-};
-const loadNavItems = async () => {
-  const isAuthenticated = await authStore.isAuthenticated;
-  const links = [];
 
-  if (isAuthenticated && ['mte', 'departement'].includes(authStore.user?.role)) {
-    links.push({
-      text: 'Gestion des arrêtés cadre',
-      to: '/arrete-cadre',
-    });
-    links.push({
-      text: 'Gestion des arrêtés de restriction',
-      to: '/arrete-restriction',
-    });
-  }
-  if (isAuthenticated && ['departement', 'commune'].includes(authStore.user?.role)) {
-    links.push({
-      title: 'Mon compte',
-      links: accountOptions(false),
-    });
-  }
-  if (isAuthenticated && authStore.isMte) {
-    links.push({ text: 'Journal d’activité', to: '/journal-activite' });
-  }
-  navItems.value = links;
+const showPreferences = (hideMobileMenu: () => void) => {
+  closeNavigation(hideMobileMenu);
+  modalSchemeOpened.value = true;
 };
+
+const closeAccountOnOutside = (event: Event) => {
+  if (event.target instanceof Element && !event.target.closest('.vigieau-account-navigation')) {
+    accountOpened.value = false;
+  }
+};
+
+const onAccountEscape = (event: KeyboardEvent) => {
+  if (accountOpened.value) {
+    event.stopPropagation();
+    accountOpened.value = false;
+    (event.currentTarget as HTMLElement).querySelector<HTMLElement>('button[aria-controls="account-menu-list"]')?.focus();
+  }
+};
+
+const a11yCompliance: string = 'Non conforme';
 const mandatoryLinks: any[] = [
   {
     label: `Accessibilité : ${a11yCompliance}`,
@@ -133,19 +89,28 @@ const mandatoryLinks: any[] = [
     label: 'Données personnelles',
     to: '/donnees-personnelles',
   },
+  { label: 'Cookies', to: '/cookies' },
 ];
-const ecosystemLinks: any[] = [
+const ecosystemLinks = [
   {
-    label: 'beta.gouv.fr',
-    href: 'https://beta.gouv.fr',
+    label: 'legifrance.gouv.fr',
+    href: 'https://legifrance.gouv.fr',
+    title: 'Légifrance, nouvelle fenêtre',
   },
   {
-    label: 'gouvernement.fr',
-    href: 'https://gouvernement.fr',
+    label: 'info.gouv.fr',
+    href: 'https://info.gouv.fr',
+    title: 'Informations gouvernementales, nouvelle fenêtre',
+  },
+  {
+    label: 'service-public.gouv.fr',
+    href: 'https://service-public.gouv.fr',
+    title: 'Informations et démarches administratives, nouvelle fenêtre',
   },
   {
     label: 'data.gouv.fr',
     href: 'https://data.gouv.fr',
+    title: 'Plateforme des données publiques, nouvelle fenêtre',
   },
 ];
 const closeModal = () => {
@@ -184,75 +149,59 @@ onMounted(() => {
   watchEffect(() => setScheme(preferences.scheme));
 });
 
-const onKeyDown = (e: KeyboardEvent) => {
-  if (e.key === 'Escape') {
-    accountOpened.value = false;
-  }
-};
-
-const onDocumentClick = (e: MouseEvent) => {
-  handleElementClick(e.target as HTMLElement);
-};
-
-const handleElementClick = (el: HTMLElement) => {
-  if (el === document.getElementById('account-menu-list')) {
-    return;
-  }
-
-  if (!el?.parentNode) {
-    accountOpened.value = false;
-    return;
-  }
-
-  handleElementClick(el.parentNode as HTMLElement);
-};
-
 onMounted(() => {
-  document.addEventListener('click', onDocumentClick);
-  document.addEventListener('keydown', onKeyDown);
+  document.addEventListener('click', closeAccountOnOutside);
+  document.addEventListener('focusin', closeAccountOnOutside);
 });
 onUnmounted(() => {
-  document.removeEventListener('click', onDocumentClick);
-  document.removeEventListener('keydown', onKeyDown);
+  document.removeEventListener('click', closeAccountOnOutside);
+  document.removeEventListener('focusin', closeAccountOnOutside);
 });
-
-watch(
-  () => authStore.user,
-  async () => {
-    await loadQuickLinks();
-    await loadNavItems();
-  },
-  { immediate: true },
-);
 </script>
 
 <template>
-  <DsfrHeader :service-title="serviceTitle" :logo-text="logoText" :quick-links="quickLinks" :show-beta="!+runTimeConfig.isProd" home-to="/">
-    <template #mainnav>
-      <DsfrNavigation :nav-items="navItems" />
+  <DsfrSkipLinks :links="skipLinks" />
+  <DsfrHeader
+    :service-title="serviceTitle"
+    :service-description="serviceDescription"
+    :logo-text="logoText"
+    menu-modal-label="Menu"
+    home-to="/"
+  >
+    <template v-if="authStore.user" #mainnav="{ hidemodal }">
+      <DsfrNavigation class="vigieau-navigation" label="Navigation principale">
+        <DsfrNavigationItem v-for="link in managementLinks" :key="link.to">
+          <NuxtLink class="fr-nav__link" :to="link.to" @click="closeNavigation(hidemodal)">{{ link.text }}</NuxtLink>
+        </DsfrNavigationItem>
+        <DsfrNavigationItem class="vigieau-account-navigation" @keydown.esc="onAccountEscape">
+          <DsfrNavigationMenu
+            id="account-menu-list"
+            title="Mon compte"
+            :expanded-id="accountOpened ? 'account-menu-list' : ''"
+            @toggle-id="accountOpened = !accountOpened"
+          >
+            <DsfrNavigationMenuItem v-if="managesDecrees">
+              <NuxtLink class="fr-nav__link" to="/arrete-municipal" @click="closeNavigation(hidemodal)">
+                Gestion des arrêtés municipaux
+              </NuxtLink>
+            </DsfrNavigationMenuItem>
+            <DsfrNavigationMenuItem v-if="managesDecrees">
+              <NuxtLink class="fr-nav__link" to="/mon-departement" @click="closeNavigation(hidemodal)">
+                Mon département
+              </NuxtLink>
+            </DsfrNavigationMenuItem>
+            <DsfrNavigationMenuItem>
+              <button type="button" class="fr-nav__link" @click="showPreferences(hidemodal)">Paramètres d'affichage</button>
+            </DsfrNavigationMenuItem>
+            <DsfrNavigationMenuItem>
+              <button type="button" class="fr-nav__link" @click="logout">Déconnexion</button>
+            </DsfrNavigationMenuItem>
+          </DsfrNavigationMenu>
+        </DsfrNavigationItem>
+      </DsfrNavigation>
     </template>
   </DsfrHeader>
-  <div v-show="accountOpened" id="account-menu-list" class="fr-header__menu-list-link">
-    <div class="fr-menu">
-      <ul class="fr-menu__list">
-        <template v-for="action of accountOptions(true)" :key="action.text">
-          <li>
-            <a
-              class="fr-nav__link"
-              @click="
-                action.onclick();
-                accountOpened = false;
-              "
-            >
-              <VIcon :name="action.icon" class="fr-mr-1w" />
-              {{ action.text }}
-            </a>
-          </li>
-        </template>
-      </ul>
-    </div>
-  </div>
-  <main>
+  <main id="main-content" tabindex="-1">
     <div v-if="!+runTimeConfig.isProd" class="fr-container fr-mb-6w">
       <DsfrAlert
         description="Plateforme de développement, les données sont fictives. Si vous souhaitez accéder à la plateforme de production, allez sur https://admin.vigieau.beta.gouv.fr"
@@ -270,49 +219,28 @@ watch(
     Les actions et consultations dans cet espace sont enregistrées pendant deux ans.
     <NuxtLink to="/donnees-personnelles">En savoir plus sur l’utilisation des données</NuxtLink>.
   </p>
-  <DsfrFooter :logo-text="logoText" :mandatory-links="mandatoryLinks" :ecosystem-links="ecosystemLinks" home-link="/arrete-cadre" />
+  <DsfrFooter
+    :logo-text="logoText"
+    :mandatory-links="mandatoryLinks"
+    :ecosystem-links="ecosystemLinks"
+    :desc-text="serviceDescription"
+    home-title="Accueil VigiEau Admin"
+    home-link="/"
+    tabindex="-1"
+  />
   <DsfrModal :opened="modalSchemeOpened" title="Paramètres d'affichage" :actions="modalActions" @close="closeModal">
     <SchemeForm ref="schemeFormRef" />
   </DsfrModal>
 </template>
 
 <style lang="scss">
-.fr-header__menu-list-link {
-  z-index: 1000;
-  position: absolute;
-  top: 100px;
-  right: -1000px;
-
-  ul {
-    list-style-type: none;
-
-    li {
-      padding: 0;
-    }
-  }
-
-  a:not([href]) {
-    color: inherit;
-
-    &:hover {
-      background-color: var(--hover-tint);
-      --underline-hover-width: var(--underline-max-width);
-    }
-  }
-}
-
 @media (min-width: 62em) {
-  .fr-header {
-    .fr-nav {
-      display: none;
-    }
-  }
-}
+  .vigieau-navigation .fr-nav__list > .fr-nav__item.vigieau-account-navigation {
+    position: relative;
+    margin-inline-start: auto;
 
-@media (max-width: 62em) {
-  .fr-header {
-    .fr-header__menu-links {
-      display: none;
+    .fr-menu {
+      inset-inline-end: 0;
     }
   }
 }
