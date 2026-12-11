@@ -86,7 +86,7 @@ const focusableSelector = [
 ].join(',');
 
 function stubSituation(zones) {
-  cy.intercept('GET', '**/search/?q=*', {
+  cy.intercept('GET', '**/search?q=*', {
     statusCode: 200,
     body: {
       type: 'FeatureCollection',
@@ -455,7 +455,7 @@ describe('Boîtes de dialogue publiques accessibles', () => {
   it('gère les erreurs de recherche 409 et 500 avec un retour de focus utile', () => {
     let zoneStatus = 409;
 
-    cy.intercept('GET', '**/search/?q=*', {
+    cy.intercept('GET', '**/search?q=*', {
       statusCode: 200,
       body: {
         type: 'FeatureCollection',

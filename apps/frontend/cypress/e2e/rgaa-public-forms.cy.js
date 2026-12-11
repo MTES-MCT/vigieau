@@ -34,7 +34,7 @@ const mainSubmit = () => cy.get(
 );
 
 function stubAddressSearch() {
-  cy.intercept('GET', '**/search/?q=*', {
+  cy.intercept('GET', '**/search?q=*', {
     statusCode: 200,
     body: {
       type: 'FeatureCollection',

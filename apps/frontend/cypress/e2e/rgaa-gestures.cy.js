@@ -68,7 +68,7 @@ describe('Filtres et structure des éco-gestes', () => {
 
   it('filtre les restrictions par boutons sans tablist orpheline', () => {
     cy.viewport(1400, 800);
-    cy.intercept('GET', '**/search/?q=*', {
+    cy.intercept('GET', '**/search?q=*', {
       statusCode: 200,
       body: {
         type: 'FeatureCollection',

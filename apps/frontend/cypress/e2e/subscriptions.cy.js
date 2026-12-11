@@ -19,13 +19,13 @@ const addressFeature = {
 };
 
 function fillSubscription(onBeforeLoad) {
-  cy.intercept('GET', '**/search/?q=*', {
+  cy.intercept('GET', '**/search?q=*', {
     statusCode: 200,
     body: { type: 'FeatureCollection', features: [addressFeature] },
   }).as('addressSearch');
   cy.visit('/abonnements/nouveau', onBeforeLoad ? { onBeforeLoad } : {});
   cy.get('#subscription-address').type('adresse sur le méridien');
-  cy.wait('@addressSearch');
+  cy.wait('@addressSearch').its('request.query').should('include', { index: 'address', type: 'housenumber' });
   cy.get('[role="option"]').first().click();
   cy.get('#subscription-email').type('test@example.test');
   cy.get('label[for="subscription-consent"]').click();

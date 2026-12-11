@@ -353,7 +353,7 @@ describe('Contrôles MapLibre accessibles dans le DOM rendu', () => {
       statusCode: 200,
       body: [],
     });
-    cy.intercept('GET', '**/reverse?*', {
+    cy.intercept({ method: 'GET', pathname: '**/reverse', query: { index: 'address' } }, {
       statusCode: 200,
       body: {
         features: [
