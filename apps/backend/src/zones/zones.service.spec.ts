@@ -130,6 +130,7 @@ describe('ZonesService', () => {
     })),
   };
   const mockCommunesService = {
+    getCommune: jest.fn(),
     normalizeCodeCommune: jest.fn((code) => code),
     findArretesMunicipaux: jest.fn(),
   };
@@ -401,6 +402,77 @@ describe('ZonesService', () => {
     await expect(service.onModuleInit()).rejects.toThrow(
       'Initial zone cache could not be loaded',
     );
+  });
+
+  describe('subscription registration', () => {
+    const id = '37fec02d-4d5f-45ae-8f8c-9cae2b725f80';
+    const active = {
+      id,
+      sourceRevision: '41',
+      contentFingerprint: 'a'.repeat(64),
+    };
+    const certification = {
+      sourcePublicRevision: '41',
+      zoneType: 'SUP',
+      status: 'available',
+      availabilityPublicRevision: '40',
+      asOf: version,
+      pendingSince: null,
+    };
+
+    beforeEach(() => {
+      const snapshot = makeVersionedSnapshot(id);
+      service['activeSnapshot'] = {
+        ...snapshot,
+        publication: { ...snapshot.publication, ...active },
+      } as any;
+      mockCommunesService.getCommune.mockImplementation((code) => ({ code }));
+    });
+
+    it('only seeds certified absences and preserves explicit restrictions without loading a second snapshot', async () => {
+      for (const [commune, SUP] of [
+        ['65440', 'alerte'],
+        ['65441', 'pas_restriction'],
+      ]) {
+        mockZonePublicationRepository.query
+          .mockResolvedValueOnce([certification])
+          .mockResolvedValueOnce([active]);
+        await expect(
+          service.resolveSubscriptionZones({ commune }),
+        ).resolves.toMatchObject({
+          AEP: 'indisponible',
+          SOU: 'indisponible',
+          SUP,
+        });
+      }
+      expect(mockZonePublicationRepository.query).toHaveBeenCalledWith(
+        expect.stringContaining('zone_type_availability'),
+        ['65', id],
+      );
+      expect(
+        mockZonePublicationInstanceRepository.upsert,
+      ).not.toHaveBeenCalled();
+      expect(mockFlatbushConstructor).not.toHaveBeenCalled();
+    });
+
+    it('refuses pending recomputation, a publication change or an unversioned cache', async () => {
+      mockZonePublicationRepository.query.mockResolvedValueOnce([
+        { ...certification, pendingSince: version },
+      ]);
+      await expect(
+        service.resolveSubscriptionZones({ commune: '65441' }),
+      ).rejects.toThrow('incertaine');
+      mockZonePublicationRepository.query
+        .mockResolvedValueOnce([certification])
+        .mockResolvedValueOnce([{ ...active, id: 'changed' }]);
+      await expect(
+        service.resolveSubscriptionZones({ commune: '65441' }),
+      ).rejects.toThrow('publication active');
+      installSnapshot();
+      await expect(
+        service.resolveSubscriptionZones({ commune: '65441' }),
+      ).rejects.toThrow('publication active');
+    });
   });
 
   describe('zone data availability', () => {

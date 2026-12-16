@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOneOptions, Repository } from 'typeorm';
 import { VigieauLogger } from '../logger/vigieau.logger';
@@ -6,7 +6,7 @@ import { Commune } from '@shared/entities/commune.entity';
 import { keyBy } from 'lodash';
 
 @Injectable()
-export class CommunesService {
+export class CommunesService implements OnModuleInit {
   private readonly logger = new VigieauLogger('CommunesService');
 
   private communes: Commune[] = []; // Liste des communes chargées
@@ -15,8 +15,13 @@ export class CommunesService {
   constructor(
     @InjectRepository(Commune)
     private readonly communeRepository: Repository<Commune>,
-  ) {
-    this.loadCommunes();
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    // Le traitement des notifications charge cet index après la prise du verrou.
+    if (process.env.VIGIEAU_PROCESS_ROLE !== 'notifications') {
+      await this.loadCommunes();
+    }
   }
 
   /**
@@ -34,10 +39,13 @@ export class CommunesService {
    * Charge toutes les communes actives depuis la base de données.
    * Les communes sont indexées par leur code pour des recherches rapides.
    */
-  async loadCommunes(): Promise<void> {
+  async loadCommunes(forNotifications = false): Promise<void> {
     this.logger.log('LOADING COMMUNES - BEGIN');
     this.resetCommunes();
     this.communes = await this.communeRepository.find({
+      ...(forNotifications
+        ? { select: { code: true, nom: true }, order: { code: 'ASC' as const } }
+        : {}),
       where: {
         disabled: false,
       },

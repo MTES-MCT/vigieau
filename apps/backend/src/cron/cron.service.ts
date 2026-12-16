@@ -1,81 +1,35 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
-import { VigieauLogger } from '../logger/vigieau.logger';
+import { DataSource, QueryRunner } from 'typeorm';
+
+// Même clé que l'ancien cron intégré au web, y compris pendant une bascule.
+const MAIL_LOCK = '5944578563374335';
 
 @Injectable()
 export class CronService {
-  private readonly logger = new VigieauLogger('CronService');
+  constructor(private readonly dataSource: DataSource) {}
 
-  // Identifiants de lock définis pour chaque cron
-  private readonly cronNames: Record<string, number> = {
-    emails: 5944578563374335,
-  };
-
-  constructor(private dataSource: DataSource) {
-    // Libère tous les locks au démarrage
-    this.freeLocks();
-  }
-
-  /**
-   * Libère tous les locks définis dans `cronNames` au démarrage.
-   */
-  private async freeLocks(): Promise<void> {
-    this.logger.log('LIBERATION DES LOCKS CRON - BEGIN');
-
+  async withMailLock<T>(
+    task: (runner: QueryRunner) => Promise<T>,
+  ): Promise<T | null> {
+    const runner = this.dataSource.createQueryRunner();
     try {
-      // Utilisation de `Promise.all` pour attendre toutes les requêtes asynchrones
-      await Promise.all(
-        Object.values(this.cronNames).map((id) =>
-          this.dataSource.query(`SELECT pg_advisory_unlock(${id})`),
-        ),
+      await runner.connect();
+      const [lock] = await runner.query(
+        'SELECT pg_try_advisory_lock($1) AS acquired',
+        [MAIL_LOCK],
       );
-      this.logger.log('LIBERATION DES LOCKS CRON - END');
-    } catch (error) {
-      this.logger.error('Erreur lors de la libération des locks.', error);
+      if (!lock.acquired) return null;
+      try {
+        return await task(runner);
+      } finally {
+        const [unlock] = await runner.query(
+          'SELECT pg_advisory_unlock($1) AS released',
+          [MAIL_LOCK],
+        );
+        if (!unlock.released) throw new Error('Verrou des notifications perdu');
+      }
+    } finally {
+      await runner.release();
     }
-  }
-
-  /**
-   * Tente d'acquérir un lock pour le cron spécifié.
-   *
-   * @param name - Le nom du cron (ex: 'emails').
-   * @returns `true` si le lock a été acquis avec succès, `false` sinon.
-   */
-  async askForLock(name: string): Promise<boolean> {
-    const id = this.cronNames[name];
-
-    // Valide que le nom du cron existe
-    if (!id) {
-      this.logger.error(
-        `Le nom du cron "${name}" n'existe pas dans cronNames.`,
-        '',
-      );
-      return false;
-    }
-
-    const result = await this.dataSource.query(
-      `SELECT pg_try_advisory_lock(${id}) AS "should_run"`,
-    );
-    return result[0].should_run;
-  }
-
-  /**
-   * Libère le lock pour le cron spécifié.
-   *
-   * @param name - Le nom du cron (ex: 'emails').
-   */
-  async unlock(name: string) {
-    const id = this.cronNames[name];
-
-    // Valide que le nom du cron existe
-    if (!id) {
-      this.logger.error(
-        `Le nom du cron "${name}" n'existe pas dans cronNames.`,
-        '',
-      );
-      return false;
-    }
-
-    await this.dataSource.query(`SELECT pg_advisory_unlock(${id})`);
   }
 }

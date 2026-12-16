@@ -11,7 +11,6 @@ import { ZonesModule } from './zones/zones.module';
 import { DepartementsModule } from './departements/departements.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { StatisticsModule } from './statistics/statistics.module';
-import { CronModule } from './cron/cron.module';
 import { UsageModule } from './usage/usage.module';
 import AuthModule from './auth/auth.module';
 import { ArretesRestrictionsModule } from './arretes_restrictions/arretes_restrictions.module';
@@ -53,7 +52,6 @@ const isSentryEnabled = () => Boolean(process.env.SENTRY_DSN?.trim());
     ScheduleModule.forRoot(),
     AuthModule,
     StatisticsModule,
-    CronModule,
     UsageModule,
     ArretesRestrictionsModule,
     DataModule,

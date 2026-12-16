@@ -5,8 +5,6 @@ import { CommunesService } from '../communes/communes.service';
 import { HttpService } from '@nestjs/axios';
 import { ZonesService } from '../zones/zones.service';
 import { BrevoService } from '../brevo/brevo.service';
-import { MattermostService } from '../mattermost/mattermost.service';
-import { CronService } from '../cron/cron.service';
 import { AbonnementMail } from '@shared/entities/abonnement_mail.entity';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { of, throwError } from 'rxjs';
@@ -44,9 +42,9 @@ describe('SubscriptionsService', () => {
         {
           provide: ZonesService,
           useValue: {
-            searchZonesByLonLat: jest.fn(),
-            searchZonesByCommune: jest.fn(),
-            loadAllZones: jest.fn(),
+            resolveSubscriptionZones: jest
+              .fn()
+              .mockRejectedValue(new Error('unavailable')),
           },
         },
         {
@@ -56,19 +54,6 @@ describe('SubscriptionsService', () => {
             computeUnsubscribeUrl: jest.fn(),
             sendSituationUpdate: jest.fn(),
             sendManagementLink: jest.fn(),
-          },
-        },
-        {
-          provide: MattermostService,
-          useValue: {
-            sendMessage: jest.fn(),
-          },
-        },
-        {
-          provide: CronService,
-          useValue: {
-            askForLock: jest.fn(),
-            unlock: jest.fn(),
           },
         },
       ],
@@ -209,7 +194,6 @@ describe('SubscriptionsService', () => {
         .spyOn(httpService, 'get')
         .mockReturnValue(of(mockAddress as AxiosResponse));
       jest.spyOn(communesService, 'getCommune').mockReturnValue(undefined);
-      jest.spyOn(zonesService, 'searchZonesByLonLat').mockReturnValue([]);
       jest.spyOn(abonnementMailRepository, 'exists').mockResolvedValue(false);
       jest.spyOn(abonnementMailRepository, 'save').mockResolvedValue({
         ...mockSubscription,
@@ -237,6 +221,12 @@ describe('SubscriptionsService', () => {
     });
 
     it('should create a coordinate subscription without a commune name', async () => {
+      jest.mocked(zonesService.resolveSubscriptionZones).mockResolvedValue({
+        AEP: 'alerte',
+        SUP: 'pas_restriction',
+        SOU: 'indisponible',
+        zones: [1],
+      });
       const mockSubscription = {
         email: 'test@test.com',
         profil: 'particulier',
@@ -245,7 +235,6 @@ describe('SubscriptionsService', () => {
         typesEau: ['AEP'],
       };
 
-      jest.spyOn(zonesService, 'searchZonesByLonLat').mockReturnValue([]);
       jest.spyOn(abonnementMailRepository, 'exists').mockResolvedValue(false);
       jest
         .spyOn(abonnementMailRepository, 'save')
@@ -254,6 +243,11 @@ describe('SubscriptionsService', () => {
 
       await service.create(mockSubscription as any, '127.0.0.1');
 
+      expect(abonnementMailRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          situation: { AEP: 'alerte', SUP: 'pas_restriction', zones: [1] },
+        }),
+      );
       expect(brevoService.sendMail).toHaveBeenCalledWith(
         29,
         'test@test.com',
@@ -355,8 +349,6 @@ describe('SubscriptionsService', () => {
       jest
         .spyOn(communesService, 'getCommune')
         .mockReturnValue({ nom: 'Paris' } as any);
-      jest.spyOn(zonesService, 'searchZonesByLonLat').mockReturnValue([]);
-      jest.spyOn(zonesService, 'searchZonesByCommune').mockReturnValue([]);
       const matches = (row: any, where: any) =>
         Object.entries(where).every(([key, value]) => {
           // TypeORM ignores undefined/null predicates unless IsNull is explicit.
@@ -892,199 +884,6 @@ describe('SubscriptionsService', () => {
       expect(httpService.get).toHaveBeenCalledWith(
         'https://plateforme.adresse.data.gouv.fr/lookup/..%2Fother%3Ftoken%3Dvalue',
         expect.any(Object),
-      );
-    });
-  });
-
-  describe('computeNiveauxAlerte', () => {
-    it('should compute alert levels for a location', () => {
-      jest
-        .spyOn(zonesService, 'searchZonesByLonLat')
-        .mockReturnValue([
-          { type: 'AEP', niveauGravite: 'vigilance', idZone: 1 },
-        ]);
-
-      const result = service.computeNiveauxAlerte({
-        lon: 1,
-        lat: 1,
-        commune: '12345',
-      });
-      expect(result).toEqual({
-        AEP: 'vigilance',
-        SOU: 'pas_restriction',
-        SUP: 'pas_restriction',
-        zones: [1],
-      });
-    });
-
-    it('should not interpret missing commune data as no restrictions', () => {
-      jest
-        .spyOn(zonesService, 'searchZonesByCommune')
-        .mockReturnValue(undefined);
-      expect(() =>
-        service.computeNiveauxAlerte({ commune: '12345' } as any),
-      ).toThrow(
-        'Les données de restrictions sont momentanément indisponibles.',
-      );
-    });
-
-    it('should use coordinate search when longitude is zero', () => {
-      jest.spyOn(zonesService, 'searchZonesByLonLat').mockReturnValue([]);
-      service.computeNiveauxAlerte({ lon: 0, lat: 48, commune: '12345' });
-      expect(zonesService.searchZonesByLonLat).toHaveBeenCalledWith({
-        lon: 0,
-        lat: 48,
-      });
-    });
-  });
-
-  describe('stored subscription coordinates', () => {
-    it('should keep precise coordinate search for PostgreSQL decimal strings', () => {
-      jest.spyOn(zonesService, 'searchZonesByLonLat').mockReturnValue([]);
-      service.computeNiveauxAlerte({
-        lon: '3.161103',
-        lat: '43.395678',
-        commune: '12345',
-      });
-      expect(zonesService.searchZonesByLonLat).toHaveBeenCalledWith({
-        lon: 3.161103,
-        lat: 43.395678,
-      });
-      expect(zonesService.searchZonesByCommune).not.toHaveBeenCalled();
-    });
-
-    it.each([null, undefined, '', ' ', 'invalid', '0x10', '3.14junk'])(
-      'should not coerce a missing or malformed coordinate to a point: %p',
-      (lon) => {
-        jest.spyOn(zonesService, 'searchZonesByCommune').mockReturnValue([]);
-        expect(() =>
-          service.computeNiveauxAlerte({ lon, lat: '48', commune: '12345' }),
-        ).toThrow('Les coordonnées de cet abonnement sont invalides.');
-        expect(zonesService.searchZonesByLonLat).not.toHaveBeenCalled();
-        expect(zonesService.searchZonesByCommune).not.toHaveBeenCalled();
-      },
-    );
-
-    it('should use commune search when both coordinates are absent', () => {
-      jest.spyOn(zonesService, 'searchZonesByCommune').mockReturnValue([]);
-      service.computeNiveauxAlerte({ lon: null, lat: null, commune: '12345' });
-      expect(zonesService.searchZonesByLonLat).not.toHaveBeenCalled();
-      expect(zonesService.searchZonesByCommune).toHaveBeenCalledWith('12345');
-    });
-  });
-
-  describe('updateSituations', () => {
-    it.each([
-      { lon: '0', lat: '48' },
-      { lon: 0, lat: 48 },
-    ])(
-      'can notify a coordinate subscription without a commune: %p',
-      async (coordinates) => {
-        jest.spyOn(abonnementMailRepository, 'find').mockResolvedValue([
-          {
-            id: 1,
-            email: 'test@example.com',
-            ...coordinates,
-            typesEau: ['AEP'],
-            situation: { AEP: 'pas_restriction' },
-            libelleLocalisation: 'Point sur la carte (48, 0)',
-          },
-        ] as any);
-        jest
-          .spyOn(zonesService, 'searchZonesByLonLat')
-          .mockReturnValue([
-            { type: 'AEP', niveauGravite: 'alerte', idZone: 1 },
-          ]);
-        jest
-          .spyOn(abonnementMailRepository, 'update')
-          .mockResolvedValue(undefined);
-        jest
-          .spyOn(service, 'sendMattermostNotification')
-          .mockResolvedValue(undefined);
-        jest.spyOn((service as any).logger, 'log').mockImplementation();
-        await service.updateSituations();
-        expect(brevoService.sendSituationUpdate).toHaveBeenCalledTimes(1);
-        expect(
-          jest.mocked(brevoService.sendSituationUpdate).mock.calls[0][10],
-        ).toEqual(coordinates);
-        expect(abonnementMailRepository.update).toHaveBeenCalledWith(
-          { id: 1 },
-          {
-            situation: {
-              AEP: 'alerte',
-              SUP: 'pas_restriction',
-              SOU: 'pas_restriction',
-            },
-          },
-        );
-        expect(service.sendMattermostNotification).toHaveBeenCalledWith(
-          expect.objectContaining({
-            erreur: 0,
-            mail_envoye: 1,
-            departements: [],
-          }),
-        );
-      },
-    );
-
-    it('does not invent coordinates for a commune-only subscription notification', async () => {
-      jest.spyOn(abonnementMailRepository, 'find').mockResolvedValue([
-        {
-          id: 1,
-          email: 'test@example.com',
-          commune: '75056',
-          lon: null,
-          lat: null,
-          typesEau: ['AEP'],
-          situation: { AEP: 'pas_restriction' },
-          libelleLocalisation: 'Paris',
-        },
-      ] as any);
-      jest
-        .spyOn(zonesService, 'searchZonesByCommune')
-        .mockReturnValue([{ type: 'AEP', niveauGravite: 'alerte', idZone: 1 }]);
-      jest
-        .spyOn(abonnementMailRepository, 'update')
-        .mockResolvedValue(undefined);
-      jest
-        .spyOn(service, 'sendMattermostNotification')
-        .mockResolvedValue(undefined);
-      jest.spyOn((service as any).logger, 'log').mockImplementation();
-      await service.updateSituations();
-      expect(brevoService.sendSituationUpdate).toHaveBeenCalledWith(
-        'test@example.com',
-        'alerte',
-        true,
-        'pas_restriction',
-        false,
-        'pas_restriction',
-        false,
-        '75056',
-        'Paris',
-        undefined,
-        undefined,
-      );
-    });
-
-    it('should not update restrictions or email subscribers when commune data is unavailable', async () => {
-      jest.spyOn(abonnementMailRepository, 'find').mockResolvedValue([
-        {
-          id: 1,
-          email: 'test@example.com',
-          commune: '12345',
-          typesEau: ['AEP'],
-          situation: { AEP: 'crise' },
-        },
-      ] as any);
-      const update = jest.spyOn(abonnementMailRepository, 'update');
-      jest
-        .spyOn(service, 'sendMattermostNotification')
-        .mockResolvedValue(undefined);
-      await service.updateSituations();
-      expect(update).not.toHaveBeenCalled();
-      expect(brevoService.sendSituationUpdate).not.toHaveBeenCalled();
-      expect(service.sendMattermostNotification).toHaveBeenCalledWith(
-        expect.objectContaining({ erreur: 1, mail_envoye: 0 }),
       );
     });
   });
