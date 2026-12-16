@@ -160,6 +160,7 @@
   "overrides": {
     "deepmerge": "$deepmerge",
     "braces": "npm:@dieub/braces-depth-guard@3.0.3-pn.3",
+    "css-what": "8.1.0",
     "@istanbuljs/load-nyc-config": {
       "js-yaml": "4.3.2"
     },
