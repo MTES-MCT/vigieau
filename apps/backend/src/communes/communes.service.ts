@@ -39,13 +39,12 @@ export class CommunesService implements OnModuleInit {
    * Charge toutes les communes actives depuis la base de données.
    * Les communes sont indexées par leur code pour des recherches rapides.
    */
-  async loadCommunes(forNotifications = false): Promise<void> {
+  async loadCommunes(): Promise<void> {
     this.logger.log('LOADING COMMUNES - BEGIN');
     this.resetCommunes();
     this.communes = await this.communeRepository.find({
-      ...(forNotifications
-        ? { select: { code: true, nom: true }, order: { code: 'ASC' as const } }
-        : {}),
+      select: { code: true, nom: true },
+      order: { code: 'ASC' },
       where: {
         disabled: false,
       },
