@@ -1,0 +1,5 @@
+{
+  "jobs": [
+    { "command": "0 16 * * * npm run start:notifications", "size": "3XL" }
+  ]
+}

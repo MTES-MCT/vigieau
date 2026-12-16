@@ -9,11 +9,8 @@ import { FindOptionsWhere, IsNull, Repository } from 'typeorm';
 import { createHash } from 'node:crypto';
 import { AbonnementMail } from '@shared/entities/abonnement_mail.entity';
 import { firstValueFrom } from 'rxjs';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { VigieauLogger } from '../logger/vigieau.logger';
 import { BrevoService } from '../brevo/brevo.service';
-import { MattermostService } from '../mattermost/mattermost.service';
-import { CronService } from '../cron/cron.service';
 
 const ADDRESS_TIMEOUT_MS = 3_000;
 const ADDRESS_UNAVAILABLE_MESSAGE =
@@ -41,8 +38,6 @@ export class SubscriptionsService {
     private readonly httpService: HttpService,
     private readonly zonesService: ZonesService,
     private readonly brevoService: BrevoService,
-    private readonly mattermostService: MattermostService,
-    private readonly cronService: CronService,
   ) {}
 
   /**
@@ -122,7 +117,11 @@ export class SubscriptionsService {
     subscription.typesEau = [...new Set(subscription.typesEau)].sort();
 
     try {
-      subscription.situation = this.computeNiveauxAlerte(subscription);
+      const initial =
+        await this.zonesService.resolveSubscriptionZones(subscription);
+      subscription.situation = Object.fromEntries(
+        Object.entries(initial).filter(([, value]) => value !== 'indisponible'),
+      );
     } catch {
       subscription.situation = {};
     }
@@ -439,62 +438,6 @@ export class SubscriptionsService {
   }
 
   /**
-   * Calcule les niveaux d'alerte pour un abonnement.
-   * Utilise les coordonnées géographiques ou la commune pour rechercher les zones d'alerte.
-   * @param param - Objet contenant les coordonnées géographiques ou le code commune.
-   * @returns Un objet contenant les niveaux d'alerte pour AEP, SOU, et SUP.
-   */
-  computeNiveauxAlerte({
-    lon,
-    lat,
-    commune,
-  }: {
-    lon: number | string;
-    lat: number | string;
-    commune: string;
-  }) {
-    // PostgreSQL decimal columns are returned as strings for stored subscriptions.
-    const [longitude, latitude] = [lon, lat].map((value) =>
-      typeof value === 'string' &&
-      /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value.trim())
-        ? Number(value)
-        : typeof value === 'number'
-          ? value
-          : undefined,
-    );
-    const coordinates = { lon: longitude, lat: latitude };
-    if (
-      (lon != null || lat != null) &&
-      !this.hasValidCoordinates(coordinates)
-    ) {
-      throw new HttpException(
-        'Les coordonnées de cet abonnement sont invalides.',
-        HttpStatus.SERVICE_UNAVAILABLE,
-      );
-    }
-    const zones = this.hasValidCoordinates(coordinates)
-      ? this.zonesService.searchZonesByLonLat(coordinates)
-      : this.zonesService.searchZonesByCommune(commune);
-
-    if (!Array.isArray(zones)) {
-      throw new HttpException(
-        'Les données de restrictions sont momentanément indisponibles.',
-        HttpStatus.SERVICE_UNAVAILABLE,
-      );
-    }
-
-    return {
-      SUP:
-        zones.find((z) => z.type === 'SUP')?.niveauGravite || 'pas_restriction',
-      SOU:
-        zones.find((z) => z.type === 'SOU')?.niveauGravite || 'pas_restriction',
-      AEP:
-        zones.find((z) => z.type === 'AEP')?.niveauGravite || 'pas_restriction',
-      zones: zones.map((z) => z.idZone),
-    };
-  }
-
-  /**
    * Récupère les abonnements liés à une adresse email donnée.
    * @param email - L'adresse email de l'utilisateur.
    * @returns Une liste des abonnements associés.
@@ -533,225 +476,5 @@ export class SubscriptionsService {
    */
   deleteSubscriptionByEmail(email: string) {
     return this.abonnementMailRepository.delete({ email: email });
-  }
-
-  /**
-   * Tâche CRON exécutée tous les jours à 16h pour mettre à jour les situations d'alerte.
-   */
-  @Cron(CronExpression.EVERY_DAY_AT_4PM)
-  async tryUpdateSituations() {
-    // On force la mise à jour des zones d'alertes avant
-    await this.zonesService.loadAllZones();
-    const canRun = await this.cronService.askForLock('emails');
-    if (!canRun) return;
-
-    try {
-      await this.updateSituations();
-    } finally {
-      await this.cronService.unlock('emails');
-    }
-  }
-
-  /**
-   * Met à jour les situations des abonnements en vérifiant les niveaux d'alerte
-   * actuels par rapport aux abonnements enregistrés. Si un changement est détecté,
-   * un email est envoyé à l'utilisateur.
-   */
-  async updateSituations() {
-    const stats = {
-      pas_restriction: 0,
-      vigilance: 0,
-      alerte: 0,
-      alerte_renforcee: 0,
-      crise: 0,
-      pas_changement: 0,
-      erreur: 0,
-      nouveau: 0,
-      mail_envoye: 0,
-      departements: [],
-    };
-
-    const subscriptions = await this.abonnementMailRepository.find({
-      select: [
-        'id',
-        'email',
-        'commune',
-        'lon',
-        'lat',
-        'typesEau',
-        'profil',
-        'libelleLocalisation',
-        'situation',
-        'createdAt',
-      ],
-    });
-    for (const subscription of subscriptions) {
-      let situationUpdated = false;
-
-      if (
-        subscription.createdAt &&
-        new Date(subscription.createdAt).getTime() >
-          Date.now() - 24 * 60 * 60 * 1000
-      ) {
-        stats.nouveau++;
-      }
-
-      try {
-        const { AEP, SOU, SUP } = this.computeNiveauxAlerte(subscription);
-
-        // Vérifie les changements pour chaque type d'eau (AEP, SOU, SUP)
-        situationUpdated = this.checkAndUpdateSituation(
-          stats,
-          subscription,
-          AEP,
-          'AEP',
-        );
-        situationUpdated =
-          this.checkAndUpdateSituation(stats, subscription, SOU, 'SOU') ||
-          situationUpdated;
-        situationUpdated =
-          this.checkAndUpdateSituation(stats, subscription, SUP, 'SUP') ||
-          situationUpdated;
-
-        if (situationUpdated) {
-          // TMP
-          this.logger.log(
-            `CHECK SUBSCRIPTION - ${AEP} - ${SOU} - ${SUP} - ${JSON.stringify(subscription)}`,
-          );
-
-          await this.brevoService.sendSituationUpdate(
-            subscription.email,
-            AEP,
-            Boolean(
-              subscription.situation?.AEP && subscription.situation.AEP !== AEP,
-            ),
-            SUP,
-            Boolean(
-              subscription.situation?.SUP && subscription.situation.SUP !== SUP,
-            ),
-            SOU,
-            Boolean(
-              subscription.situation?.SOU && subscription.situation.SOU !== SOU,
-            ),
-            subscription.commune,
-            subscription.libelleLocalisation,
-            subscription.profil,
-            subscription.lon != null && subscription.lat != null
-              ? { lon: subscription.lon, lat: subscription.lat }
-              : undefined,
-          );
-
-          stats.mail_envoye++;
-
-          await this.abonnementMailRepository.update(
-            { id: subscription.id },
-            { situation: { AEP, SOU, SUP } },
-          );
-        } else {
-          stats.pas_changement++;
-        }
-      } catch (error) {
-        stats.erreur++;
-        this.logger.error(
-          `MISE A JOUR SITUATION - ${JSON.stringify(subscription)} - `,
-          error,
-        );
-      }
-    }
-    await this.sendMattermostNotification(stats);
-  }
-
-  /**
-   * Vérifie si le niveau d'alerte d'un type d'eau a changé pour l'abonnement
-   * et met à jour les statistiques et les départements concernés.
-   *
-   * @param stats - Objet contenant les statistiques.
-   * @param subscription - L'abonnement en cours de vérification.
-   * @param newLevel - Le nouveau niveau d'alerte pour le type d'eau.
-   * @param waterType - Le type d'eau (AEP, SOU, SUP).
-   * @returns True si la situation a changé, sinon False.
-   */
-  private checkAndUpdateSituation(
-    stats: any,
-    subscription: any,
-    newLevel: string,
-    waterType: string,
-  ): boolean {
-    if (
-      subscription.typesEau.includes(waterType) &&
-      newLevel &&
-      subscription.situation?.[waterType] !== newLevel
-    ) {
-      stats[newLevel]++;
-      this.addStatDepartement(stats.departements, subscription.commune);
-      return true; // La situation a changé
-    }
-    return false; // Pas de changement
-  }
-
-  /**
-   * Ajoute un département aux statistiques s'il n'est pas déjà présent.
-   *
-   * @param departements - Liste des départements déjà ajoutés.
-   * @param commune - Code de la commune pour déduire le département.
-   */
-  addStatDepartement(departements: string[], commune: string) {
-    if (!commune) return;
-    const depCode = commune >= '97' ? commune.slice(0, 3) : commune.slice(0, 2);
-    if (!departements.includes(depCode)) {
-      departements.push(depCode);
-    }
-  }
-
-  /**
-   * Envoie un message à Mattermost avec un résumé des statistiques
-   * après la mise à jour des situations.
-   *
-   * @param stats - Objet contenant les statistiques de la mise à jour.
-   */
-  async sendMattermostNotification(stats) {
-    const sentences = [];
-
-    // Construction des messages pour Mattermost en fonction des statistiques
-    if (stats.mail_envoye)
-      sentences.push(`- **${stats.mail_envoye}** emails envoyés 📧`);
-    if (stats.nouveau)
-      sentences.push(
-        `- **${stats.nouveau}** usagers se sont inscrits au cours des dernières 24h 🎊`,
-      );
-    if (stats.pas_restriction)
-      sentences.push(
-        `- **${stats.pas_restriction}** usagers n’ont plus de restrictions 🚰`,
-      );
-    if (stats.vigilance)
-      sentences.push(
-        `- **${stats.vigilance}** usagers sont passés en **Vigilance** 💧`,
-      );
-    if (stats.alerte)
-      sentences.push(
-        `- **${stats.alerte}** usagers sont passés en **Alerte** 😬`,
-      );
-    if (stats.alerte_renforcee)
-      sentences.push(
-        `- **${stats.alerte_renforcee}** usagers sont passés en **Alerte renforcée** 🥵`,
-      );
-    if (stats.crise)
-      sentences.push(
-        `- **${stats.crise}** usagers sont passés en **Crise** 🔥`,
-      );
-    if (stats.pas_changement)
-      sentences.push(
-        `- **${stats.pas_changement}** usagers n’ont pas de changement 👻`,
-      );
-    if (stats.erreur)
-      sentences.push(`- **${stats.erreur}** usagers sont en erreur 🧨`);
-    if (stats.departements?.length > 0) {
-      sentences.push(
-        `- **${stats.departements.join(', ')}** départements concernés 🗺️`,
-      );
-    }
-
-    const message = sentences.join('\n');
-    await this.mattermostService.sendMessage(message);
   }
 }

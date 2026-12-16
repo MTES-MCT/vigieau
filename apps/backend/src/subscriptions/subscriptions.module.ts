@@ -7,8 +7,6 @@ import { ZonesModule } from '../zones/zones.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AbonnementMail } from '@shared/entities/abonnement_mail.entity';
 import { BrevoModule } from '../brevo/brevo.module';
-import { MattermostModule } from '../mattermost/mattermost.module';
-import { CronModule } from '../cron/cron.module';
 
 @Module({
   imports: [
@@ -17,8 +15,6 @@ import { CronModule } from '../cron/cron.module';
     HttpModule,
     ZonesModule,
     BrevoModule,
-    MattermostModule,
-    CronModule,
   ],
   controllers: [SubscriptionsController],
   providers: [SubscriptionsService],

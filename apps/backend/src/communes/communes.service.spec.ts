@@ -65,7 +65,6 @@ describe('CommunesService', () => {
 
   describe('getCommune', () => {
     it('devrait retourner la commune correspondante au code', async () => {
-      // @ts-ignore
       jest.spyOn(service, 'loadCommunes').mockResolvedValueOnce(); // Mock le chargement des communes
       service['communesIndex'] = {
         '75056': mockCommunes[2], // Paris
@@ -83,12 +82,13 @@ describe('CommunesService', () => {
 
   describe('loadCommunes', () => {
     it('devrait charger les communes depuis la base de données', async () => {
-      // @ts-ignore
       jest.spyOn(communeRepository, 'find').mockResolvedValueOnce(mockCommunes);
 
       await service.loadCommunes();
 
       expect(communeRepository.find).toHaveBeenCalledWith({
+        select: { code: true, nom: true },
+        order: { code: 'ASC' },
         where: { disabled: false },
       });
       expect(service['communes']).toEqual(mockCommunes);
@@ -101,7 +101,6 @@ describe('CommunesService', () => {
     });
 
     it('devrait réinitialiser les données avant de charger', async () => {
-      // @ts-ignore
       jest.spyOn(communeRepository, 'find').mockResolvedValueOnce(mockCommunes);
 
       service['communes'] = [...mockCommunes]; // Simule des communes déjà chargées
@@ -121,7 +120,6 @@ describe('CommunesService', () => {
 
   describe('findArretesMunicipaux', () => {
     it('devrait retourner les arrêtés municipaux publiés', async () => {
-      // @ts-ignore
       jest
         .spyOn(communeRepository, 'find')
         .mockResolvedValueOnce(mockArretesMunicipaux as any);

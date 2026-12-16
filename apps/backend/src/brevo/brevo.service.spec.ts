@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { BrevoService } from './brevo.service';
+import { BrevoService, SituationMailError } from './brevo.service';
 import { CommunesService } from '../communes/communes.service';
 import { BrevoClient } from '@getbrevo/brevo';
 
@@ -22,9 +22,17 @@ describe('BrevoService', () => {
   let configService: ConfigService;
   let jwtService: JwtService;
   let communesService: CommunesService;
+  const envVars = {
+    BREVO_API_KEY: 'test-api-key',
+    EMAIL_NOTIFICATIONS_ENABLED: '1',
+    WEBSITE_URL: 'https://example.com',
+    JWT_SECRET: 'jwt-secret-key',
+  };
 
   beforeEach(async () => {
-    mockSendTransacEmail.mockReset();
+    mockSendTransacEmail
+      .mockReset()
+      .mockResolvedValue({ messageId: 'message-id' });
     mockGetSmtpTemplate.mockReset();
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -32,16 +40,7 @@ describe('BrevoService', () => {
         {
           provide: ConfigService,
           useValue: {
-            get: jest.fn((key: string) => {
-              const envVars = {
-                BREVO_API_KEY: 'test-api-key',
-                EMAIL_NOTIFICATIONS_ENABLED: '1',
-                EMAIL_NOTIFICATIONS_DEV_RECIPIENT: 'dev@example.com',
-                WEBSITE_URL: 'https://example.com',
-                JWT_SECRET: 'jwt-secret-key',
-              };
-              return envVars[key];
-            }),
+            get: jest.fn((key: string) => envVars[key]),
           },
         },
         {
@@ -111,24 +110,27 @@ describe('BrevoService', () => {
       },
     );
 
-    it('refuses invalid coordinates rather than sending a misleading location link', () => {
-      expect(() =>
-        service.sendSituationUpdate(
-          'user@example.com',
-          'alerte',
-          true,
-          'vigilance',
-          false,
-          'pas_restriction',
-          false,
-          undefined,
-          'Point sur la carte',
-          'particulier',
-          { lon: 181, lat: 0 },
-        ),
-      ).toThrow('Invalid subscription coordinates');
-      expect(mockSendTransacEmail).not.toHaveBeenCalled();
-    });
+    it.each([181, '', ' ', '0x10', '1oops', null, undefined])(
+      'refuses invalid longitude %p rather than sending a misleading link',
+      async (lon) => {
+        await expect(
+          service.sendSituationUpdate(
+            'user@example.com',
+            'alerte',
+            true,
+            'vigilance',
+            false,
+            'pas_restriction',
+            false,
+            undefined,
+            'Point sur la carte',
+            'particulier',
+            { lon, lat: 0 },
+          ),
+        ).rejects.toMatchObject({ kind: 'invalid' });
+        expect(mockSendTransacEmail).not.toHaveBeenCalled();
+      },
+    );
     it('preserves special characters in the situation link parameters', async () => {
       const address = '12 rue A & B + annexe #3, Test';
       await service.sendSituationUpdate(
@@ -167,9 +169,6 @@ describe('BrevoService', () => {
         profil: 'user_profile',
       };
 
-      // @ts-expect-error The mocked SDK result is reduced to a string.
-      jest.spyOn(service, 'sendMail').mockResolvedValueOnce('Email sent');
-
       const result = await service.sendSituationUpdate(
         email,
         params.niveauGraviteAep,
@@ -181,25 +180,35 @@ describe('BrevoService', () => {
         params.codeCommune,
         params.libelleLocalisation,
         params.profil,
+        undefined,
+        '08fbb55a-82fb-41d0-a6ea-44efebc2c51a',
       );
 
-      expect(service.sendMail).toHaveBeenCalledWith(
-        65, // Template ID attendu
-        'dev@example.com', // Email de développement
-        expect.objectContaining({
-          address: 'Rue de Rivoli, Paris',
-          city: 'Commune-75001',
-          unsubscribeUrl:
-            'https://example.com/abonnements?token=signed-token-for-user@example.com',
-        }),
+      expect(mockSendTransacEmail).toHaveBeenCalledWith(
+        {
+          templateId: 65,
+          to: [{ email }],
+          headers: { idempotencyKey: '08fbb55a-82fb-41d0-a6ea-44efebc2c51a' },
+          params: expect.objectContaining({
+            address: 'Rue de Rivoli, Paris',
+            city: 'Commune-75001',
+            niveauGraviteAep: 'alerte',
+            changementAep: true,
+            niveauGraviteSup: 'pas de restrictions',
+            changementSup: false,
+            niveauGraviteSou: 'vigilance',
+            changementSou: true,
+            unsubscribeUrl:
+              'https://example.com/abonnements?token=signed-token-for-user@example.com',
+          }),
+        },
+        { timeoutInSeconds: 10 },
       );
-      expect(result).toBe('Email sent');
+      expect(result).toEqual({ messageId: 'message-id' });
     });
 
     it('devrait utiliser le libellé de localisation si la commune est introuvable', async () => {
       jest.spyOn(communesService, 'getCommune').mockReturnValueOnce(undefined);
-      // @ts-expect-error The mocked SDK result is reduced to a string.
-      jest.spyOn(service, 'sendMail').mockResolvedValueOnce('Email sent');
 
       await service.sendSituationUpdate(
         'user@example.com',
@@ -214,37 +223,116 @@ describe('BrevoService', () => {
         'user_profile',
       );
 
-      expect(service.sendMail).toHaveBeenCalledWith(
-        65,
-        'dev@example.com',
-        expect.objectContaining({
-          city: 'Rue de Rivoli, Paris',
-        }),
+      expect(mockSendTransacEmail.mock.calls[0][0].params.city).toBe(
+        'Rue de Rivoli, Paris',
       );
     });
 
-    it('ne devrait pas envoyer d’email si les notifications sont désactivées', async () => {
-      jest.spyOn(configService, 'get').mockImplementation((key) => {
-        if (key === 'EMAIL_NOTIFICATIONS_ENABLED') return '0'; // Désactive les notifications
-        return 'some-value';
-      });
-
-      const result = await service.sendSituationUpdate(
+    const send = (
+      aep = 'pas_restriction',
+      sup = 'pas_restriction',
+      sou = 'pas_restriction',
+    ) =>
+      service.sendSituationUpdate(
         'user@example.com',
-        'alerte',
+        aep,
         true,
-        'pas_restriction',
-        false,
-        'vigilance',
+        sup,
+        true,
+        sou,
         true,
         '75001',
         'Rue de Rivoli, Paris',
         'user_profile',
       );
 
-      expect(result).toBeUndefined();
+    it('uses the general lifting template only with three confirmed clear levels and generates distinct UUIDs', async () => {
+      await send();
+      await send('crise');
+      const [first, second] = mockSendTransacEmail.mock.calls.map(
+        ([payload]) => payload,
+      );
+      expect(first.templateId).toBe(32);
+      expect(second.templateId).toBe(65);
+      expect(first.headers.idempotencyKey).toMatch(/^[a-f0-9-]{36}$/);
+      expect(first.headers.idempotencyKey).not.toEqual(
+        second.headers.idempotencyKey,
+      );
+    });
+
+    it.each(['Aep', 'Sup', 'Sou'])(
+      'does not announce a global lift if %s is unavailable',
+      async (type) => {
+        await send(
+          ...['Aep', 'Sup', 'Sou'].map((t) =>
+            t === type ? 'indisponible' : 'pas_restriction',
+          ),
+        );
+        const payload = mockSendTransacEmail.mock.calls[0][0];
+        expect(payload.templateId).toBe(65);
+        expect(payload.params['niveauGravite' + type]).toBe(
+          'situation indéterminée (données indisponibles)',
+        );
+        expect(payload.params['changement' + type]).toBe(false);
+      },
+    );
+
+    it('refuses an unrecognised level', async () => {
+      await expect(send('inconnu')).rejects.toMatchObject({ kind: 'invalid' });
       expect(mockSendTransacEmail).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ['EMAIL_NOTIFICATIONS_ENABLED', '0', 'disabled'],
+      ['EMAIL_NOTIFICATIONS_DEV_RECIPIENT', 'dev@example.com', 'redirected'],
+      ['BREVO_API_KEY', undefined, 'configuration'],
+      ['WEBSITE_URL', 'invalid', 'configuration'],
+    ])(
+      'does not mark an email as sent with %s misconfigured',
+      async (key, value, kind) => {
+        jest
+          .spyOn(configService, 'get')
+          .mockImplementation((name) => (name === key ? value : envVars[name]));
+        service = new BrevoService(jwtService, configService, communesService);
+        await expect(send()).rejects.toMatchObject({ kind });
+        expect(jwtService.sign).not.toHaveBeenCalled();
+        expect(mockSendTransacEmail).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([undefined, {}, { messageId: ' ' }, { messageId: 42 }])(
+      'requires an acceptance ID, got %j',
+      async (response) => {
+        mockSendTransacEmail.mockResolvedValueOnce(response);
+        await expect(send()).rejects.toMatchObject({ kind: 'uncertain' });
+        expect(mockSendTransacEmail).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([
+      [400, 'invalid_parameter', 'rejected'],
+      [429, 'too_many_requests', 'rejected'],
+      [400, 'duplicate_parameter', 'uncertain'],
+      [408, undefined, 'uncertain'],
+      [503, undefined, 'uncertain'],
+      [undefined, undefined, 'uncertain'],
+    ])(
+      'sanitises Brevo %s %s without automatic retries',
+      async (statusCode, code, kind) => {
+        mockSendTransacEmail.mockRejectedValueOnce({
+          message: 'user@example.com',
+          statusCode,
+          body: { code, message: 'private-token' },
+        });
+        const error = await send().catch((e) => e);
+        expect(error).toBeInstanceOf(SituationMailError);
+        expect(error).toMatchObject({ kind, statusCode });
+        expect(String(error) + JSON.stringify(error)).not.toMatch(
+          /user@example.com|private-token/,
+        );
+        expect(mockSendTransacEmail).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 
   describe('computeUnsubscribeUrl', () => {
