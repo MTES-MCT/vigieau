@@ -57,7 +57,7 @@ export class NotificationZonesService extends ZonePublicationReader {
     this.snapshot = null;
     this.certifications.clear();
     const id = await this.currentSubscriptionPublication();
-    await this.communesService.loadCommunes(true);
+    await this.communesService.loadCommunes();
     const snapshot = await this.readPublicationSnapshot(id, ['active']);
     const rows: (ZoneCertification & {
       departmentCode: string;
