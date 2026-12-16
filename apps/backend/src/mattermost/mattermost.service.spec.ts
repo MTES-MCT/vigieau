@@ -1,95 +1,106 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { MattermostService } from './mattermost.service';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
-import { of, throwError } from 'rxjs';
-import { VigieauLogger } from '../logger/vigieau.logger';
+import { NEVER, of, throwError } from 'rxjs';
+import { MattermostError, MattermostService } from './mattermost.service';
 
 describe('MattermostService', () => {
-  let service: MattermostService;
-  let httpServiceMock: Partial<HttpService>;
-  let configServiceMock: Partial<ConfigService>;
-  let mockLogger: Partial<VigieauLogger>;
-
-  beforeEach(async () => {
-    // Mock du HttpService
-    httpServiceMock = {
-      post: jest.fn().mockReturnValue(of({})), // Simule une réponse réussie
-    };
-
-    // Mock du ConfigService
-    configServiceMock = {
-      get: jest.fn((key: string) => {
-        if (key === 'MATTERMOST_WEBHOOK_URL') {
-          return 'http://mock-webhook-url'; // URL fictive pour les tests
-        }
-        return null;
-      }),
-    };
-
-    // Mock du logger pour capturer les logs sans les afficher
-    mockLogger = {
-      log: jest.fn(),
-      error: jest.fn(),
-    };
-
-    // Création du module de test
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        MattermostService,
-        { provide: HttpService, useValue: httpServiceMock },
-        { provide: ConfigService, useValue: configServiceMock },
-      ],
-    }).compile();
-
-    // Récupération de l'instance du service à tester
-    service = <MattermostService>module.get(MattermostService);
-    (service as any).logger = mockLogger;
-  });
-
-  it('should be defined', () => {
-    expect(service).toBeDefined();
-  });
-
-  it('should log the message if MATTERMOST_WEBHOOK_URL is not configured', async () => {
-    // Simule une URL non configurée
-    // @ts-ignore
-    service.webhookUrl = null;
-
-    await service.sendMessage('Test message');
-
-    // Vérifie que le message est loggé
-    expect(mockLogger.log).toHaveBeenCalledWith('Test message');
-    // Vérifie que le HttpService.post n'est pas appelé
-    expect(httpServiceMock.post).not.toHaveBeenCalled();
-  });
-
-  it('should send the message if MATTERMOST_WEBHOOK_URL is configured', async () => {
-    await service.sendMessage('Test message');
-
-    // Vérifie que le HttpService.post est appelé avec l'URL et le payload corrects
-    expect(httpServiceMock.post).toHaveBeenCalledWith(
-      'http://mock-webhook-url',
-      { text: 'Test message' },
+  const webhook = 'https://example.com/hooks/private-token';
+  const post = jest.fn();
+  const createService = (url = webhook) =>
+    new MattermostService(
+      { post } as unknown as HttpService,
+      { get: () => url } as unknown as ConfigService,
     );
-    // Vérifie que le log confirme l'envoi
-    expect(mockLogger.log).not.toHaveBeenCalledWith('Test message');
+  const service = createService();
+  const failure = (status: number, retryAfter?: string) =>
+    throwError(() => ({
+      message: `POST ${webhook} failed`,
+      config: { url: webhook },
+      response: { status, headers: { 'retry-after': retryAfter } },
+    }));
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    post.mockReset().mockReturnValue(of({ status: 200, data: 'ok' }));
   });
 
-  it('should log an error if the HTTP request fails', async () => {
-    const error = new Error('HTTP error');
-    // Simule une erreur lors de l'appel HTTP
-    // @ts-ignore
-    jest
-      .spyOn(httpServiceMock, 'post')
-      .mockReturnValueOnce(throwError(() => error));
+  afterEach(() => jest.useRealTimers());
 
-    await service.sendMessage('Test message');
+  it('refuses to report success without a webhook', async () => {
+    await expect(createService('').sendMessage('Bilan')).rejects.toMatchObject({
+      kind: 'configuration',
+    });
+    expect(post).not.toHaveBeenCalled();
+  });
 
-    // Vérifie que l'erreur est loggée
-    expect(mockLogger.error).toHaveBeenCalledWith(
-      "Échec d'envoi du message à Mattermost. Message",
-      'HTTP error',
+  it('accepts a Mattermost acknowledgment and avoids following redirects', async () => {
+    await service.sendMessage('Bilan');
+    expect(post).toHaveBeenCalledWith(
+      webhook,
+      { text: 'Bilan' },
+      { timeout: 5000, maxRedirects: 0 },
     );
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a transient failure with the same payload', async () => {
+    post.mockReturnValueOnce(failure(503));
+    const sent = service.sendMessage('Bilan');
+    await jest.advanceTimersByTimeAsync(999);
+    expect(post).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await sent;
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
+  });
+
+  it('honours a short rate limit delay', async () => {
+    post.mockReturnValueOnce(failure(429, '3'));
+    const sent = service.sendMessage('Bilan');
+    await jest.advanceTimersByTimeAsync(2999);
+    expect(post).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await sent;
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('surfaces a persistent 503 after three attempts without leaking the webhook', async () => {
+    post.mockReturnValue(failure(503));
+    const result = service.sendMessage('Bilan').catch((e) => e);
+    await jest.advanceTimersByTimeAsync(3000);
+    const error = await result;
+    expect(error).toBeInstanceOf(MattermostError);
+    expect(error).toMatchObject({ kind: 'unconfirmed', statusCode: 503 });
+    expect(String(error) + JSON.stringify(error)).not.toContain(
+      'private-token',
+    );
+    expect(post).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    failure(400),
+    failure(403),
+    failure(429, '120'),
+    of({ status: 200, data: '<html>Login</html>' }),
+    throwError(() => new Error(`connection lost: ${webhook}`)),
+  ])(
+    'stops on permanent errors, long delays and ambiguous acknowledgments (%#)',
+    async (result) => {
+      post.mockReturnValue(result);
+      await expect(service.sendMessage('Bilan')).rejects.toBeInstanceOf(
+        MattermostError,
+      );
+      expect(post).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('bounds a hanging request without replaying a potentially delivered message', async () => {
+    post.mockReturnValue(NEVER);
+    const failure = expect(service.sendMessage('Bilan')).rejects.toMatchObject({
+      kind: 'unconfirmed',
+    });
+    await jest.advanceTimersByTimeAsync(5000);
+    await failure;
+    expect(post).toHaveBeenCalledTimes(1);
   });
 });

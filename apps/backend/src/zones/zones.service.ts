@@ -3,13 +3,10 @@ import {
   HttpStatus,
   Injectable,
   OnModuleInit,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOneOptions, Repository } from 'typeorm';
-import computeBbox from '@turf/bbox';
-import { VigieauLogger } from '../logger/vigieau.logger';
-import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
-import { keyBy } from 'lodash';
 import { ZoneAlerteComputed } from '@shared/entities/zone_alerte_computed.entity';
 import { DepartementsService } from '../departements/departements.service';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -30,60 +27,35 @@ import { ZonePublicationCommune } from '@shared/entities/zone_publication_commun
 import { ZonePublicationState } from '@shared/entities/zone_publication_state.entity';
 import { ZonePublicationInstance } from '@shared/entities/zone_publication_instance.entity';
 import { isUUID } from 'class-validator';
-import {
-  buildZonePublicationAggregate,
-  computeZonePublicationFingerprint,
-  stableJson,
-  type ZonePublicationAggregatePayload,
-} from '@shared/zone_publication_materialization';
+import { buildZonePublicationAggregate } from '@shared/zone_publication_materialization';
 import type {
-  ZoneAvailabilityStatus,
-  ZoneLookupConflictDto,
   ZoneTypeAvailabilityDto,
   ZonesWithAvailabilityDto,
 } from './dto/zone.dto';
-import { haveEquivalentZoneRestrictions } from './equivalent-zone-restrictions';
+import {
+  ZonePublicationReader,
+  ZONE_TYPES,
+  type ZoneQuerySnapshot,
+  type ZoneType,
+  type AvailabilityRow,
+  type AvailabilityContext,
+  type SubscriptionLocation,
+  type SubscriptionSituation,
+} from './zone-publication-reader';
+
+export type { ZonePublicationManifest } from './zone-publication-reader';
+
+type ZoneCacheSnapshot = ZoneQuerySnapshot &
+  Readonly<{
+    communeArretesMunicipaux: readonly Commune[];
+    departmentSituation: readonly any[];
+  }>;
 
 type ZoneCacheError = {
   at: Date;
   message: string;
   phase: string;
 };
-
-type ZoneSpatialFeature = Readonly<{
-  geometry: string;
-  zoneId: string | number;
-}>;
-
-type ZoneCacheSnapshot = Readonly<{
-  zones: readonly any[];
-  features: readonly ZoneSpatialFeature[];
-  zonesIndex: Readonly<Record<string, any>>;
-  zonesCommunesIndex: Readonly<Record<string, readonly any[]>>;
-  zoneTree: any;
-  communeArretesMunicipaux: readonly Commune[];
-  version: Date | null;
-  loadedAt: Date;
-  communeAssociationCount: number;
-  departmentSituation: readonly any[];
-  aggregate: ZonePublicationAggregatePayload;
-  publication: ZonePublicationManifest | null;
-}>;
-
-export type ZonePublicationManifest = Readonly<{
-  id: string;
-  revision: string;
-  sourceRevision: string;
-  geojsonUrl: string | null;
-  geojsonChecksum: string | null;
-  pmtilesUrl: string | null;
-  pmtilesChecksum: string | null;
-  zoneCount: number;
-  contentFingerprint: string | null;
-  sourceComputedAt: Date;
-  activatedAt: Date | null;
-  status: ZonePublicationStatus;
-}>;
 
 type PublicationState = Readonly<{
   activePublicationId: string | null;
@@ -95,31 +67,6 @@ type PublicationInstanceSummary = {
   activeReady: number;
   candidateReady: number;
 };
-
-type ZoneType = 'AEP' | 'SUP' | 'SOU';
-
-type AvailabilityRow = {
-  sourcePublicRevision: string;
-  status: ZoneAvailabilityStatus | null;
-  asOf: Date | string | null;
-  availabilityPublicRevision: string | null;
-  officialUrl: string | null;
-  pendingSince: Date | string | null;
-};
-
-type AvailabilityContext = {
-  sourcePublicRevision: string | null;
-  freshness: 'current' | 'updating';
-  pendingSince: string | null;
-  certifications: Map<ZoneType, AvailabilityRow>;
-};
-
-const ZONE_TYPES: readonly ZoneType[] = ['AEP', 'SUP', 'SOU'];
-
-const OFFICIAL_AEP_URLS: Readonly<Record<string, string>> = Object.freeze({
-  '49': 'https://www.maine-et-loire.gouv.fr/Actions-de-l-Etat/Eau-et-Environnement/Eau-et-milieux-aquatiques/Les-restrictions-en-eau-liees-a-la-secheresse',
-  '79': 'https://www.deux-sevres.gouv.fr/Publications/Annonces-et-avis/Arretes-de-restriction-d-eau-prelevee-a-partir-du-reseau-d-eau-potable',
-});
 
 export type ZoneCacheStatus = {
   status: 'ready' | 'degraded' | 'unavailable';
@@ -156,8 +103,10 @@ export type ZoneCacheStatus = {
 };
 
 @Injectable()
-export class ZonesService implements OnModuleInit {
-  private readonly logger = new VigieauLogger('ZonesService');
+export class ZonesService
+  extends ZonePublicationReader
+  implements OnModuleInit
+{
   private activeSnapshot: ZoneCacheSnapshot | null = null;
   private loading = false;
   private zonesLoadPromise: Promise<void> | null = null;
@@ -201,13 +150,13 @@ export class ZonesService implements OnModuleInit {
     private readonly departementsService: DepartementsService,
     private readonly statisticsService: StatisticsService,
     private readonly dataService: DataService,
-    private readonly communesService: CommunesService,
+    communesService: CommunesService,
     @InjectRepository(ArreteMunicipal)
     private readonly arreteMunicipalRepository: Repository<ArreteMunicipal>,
     @InjectRepository(Config)
     private readonly configRepository: Repository<Config>,
     @InjectRepository(ZonePublication)
-    private readonly zonePublicationRepository: Repository<ZonePublication>,
+    zonePublicationRepository: Repository<ZonePublication>,
     @InjectRepository(ZonePublicationZone)
     private readonly zonePublicationZoneRepository: Repository<ZonePublicationZone>,
     @InjectRepository(ZonePublicationCommune)
@@ -216,7 +165,9 @@ export class ZonesService implements OnModuleInit {
     private readonly zonePublicationStateRepository: Repository<ZonePublicationState>,
     @InjectRepository(ZonePublicationInstance)
     private readonly zonePublicationInstanceRepository: Repository<ZonePublicationInstance>,
-  ) {}
+  ) {
+    super(zonePublicationRepository, communesService);
+  }
 
   async onModuleInit(): Promise<void> {
     await this.loadAllZones(true);
@@ -417,21 +368,38 @@ export class ZonesService implements OnModuleInit {
     return { zones: certifiedZones, availability };
   }
 
-  private resolveDepartmentCode(
-    commune: string | undefined,
-    zones: readonly any[],
-  ): string | null {
-    if (commune) {
-      const normalized = this.communesService.normalizeCodeCommune(commune);
-      return normalized.startsWith('97')
-        ? normalized.slice(0, 3)
-        : normalized.slice(0, 2);
+  async resolveSubscriptionZones(
+    input: SubscriptionLocation,
+  ): Promise<SubscriptionSituation> {
+    const snapshot = this.requireSnapshot();
+    const publication = snapshot.publication;
+    if (!publication) {
+      throw new ServiceUnavailableException(
+        'Aucune publication active des zones.',
+      );
     }
-    const zoneDepartment = zones.find((zone) => zone?.departement)?.departement;
-    if (zoneDepartment) {
-      return String(zoneDepartment);
+    const match = this.lookupSubscription(snapshot, input);
+    const availability = match.departmentCode
+      ? await this.loadZoneTypeAvailability(
+          match.departmentCode,
+          publication.id,
+        )
+      : null;
+    if (
+      availability &&
+      (availability.freshness !== 'current' ||
+        availability.sourcePublicRevision !== publication.sourceRevision)
+    ) {
+      throw new ServiceUnavailableException(
+        'La disponibilité des zones est incertaine.',
+      );
     }
-    return null;
+    await this.currentSubscriptionPublication(publication);
+    return this.subscriptionSituation(
+      publication,
+      match,
+      availability?.certifications,
+    );
   }
 
   private async loadZoneTypeAvailability(
@@ -510,134 +478,6 @@ export class ZonesService implements OnModuleInit {
     }
   }
 
-  private buildZoneTypeAvailability(
-    type: ZoneType,
-    zones: readonly any[],
-    departmentCode: string | null,
-    sourcePublicRevision: string | null,
-    certification?: AvailabilityRow,
-    hasLocalZone = false,
-    departmentTypeWasPublished = false,
-    publishedAt: Date | null = null,
-    freshness: 'current' | 'updating' = 'current',
-    pendingSince: string | null = null,
-  ): ZoneTypeAvailabilityDto {
-    const officialUrl =
-      certification?.officialUrl ??
-      (type === 'AEP' && departmentCode
-        ? (OFFICIAL_AEP_URLS[departmentCode] ?? null)
-        : null);
-    if (sourcePublicRevision === null) {
-      return {
-        status: 'unavailable',
-        asOf: null,
-        sourceRevision: null,
-        officialUrl,
-      };
-    }
-    const updatingMetadata =
-      freshness === 'updating'
-        ? {
-            freshness,
-            pendingSince,
-          }
-        : {};
-    const lastPublishedAt = publishedAt?.toISOString() ?? null;
-    if (freshness === 'updating' && hasLocalZone) {
-      return {
-        status: 'available',
-        asOf: lastPublishedAt,
-        sourceRevision: sourcePublicRevision,
-        officialUrl,
-        ...updatingMetadata,
-      };
-    }
-    if (freshness === 'updating' && departmentTypeWasPublished) {
-      return {
-        status: 'confirmed_none',
-        asOf: lastPublishedAt,
-        sourceRevision: sourcePublicRevision,
-        officialUrl,
-        ...updatingMetadata,
-      };
-    }
-    const certificationApplies = this.publicRevisionIsAtOrBefore(
-      certification?.availabilityPublicRevision,
-      sourcePublicRevision,
-    );
-    if (certification && !certificationApplies) {
-      return {
-        status: 'unavailable',
-        asOf: certification.asOf
-          ? new Date(certification.asOf).toISOString()
-          : null,
-        sourceRevision: sourcePublicRevision,
-        officialUrl,
-        ...updatingMetadata,
-      };
-    }
-    if (certificationApplies && certification?.status !== 'available') {
-      return {
-        status:
-          certification?.status === 'confirmed_none'
-            ? 'confirmed_none'
-            : 'unavailable',
-        asOf: certification.asOf
-          ? new Date(certification.asOf).toISOString()
-          : null,
-        sourceRevision: sourcePublicRevision,
-        officialUrl,
-        ...updatingMetadata,
-      };
-    }
-    if (zones.some((zone) => zone?.type === type && zone?.id !== null)) {
-      return {
-        status: 'available',
-        asOf: lastPublishedAt,
-        sourceRevision: sourcePublicRevision,
-        officialUrl,
-        ...updatingMetadata,
-      };
-    }
-    // Once the recalculated department/type data is certified available,
-    // no matching local zone is a certified local absence.
-    if (certificationApplies && certification?.status === 'available') {
-      return {
-        status: 'confirmed_none',
-        asOf: certification.asOf
-          ? new Date(certification.asOf).toISOString()
-          : null,
-        sourceRevision: sourcePublicRevision,
-        officialUrl,
-        ...updatingMetadata,
-      };
-    }
-    return {
-      status: 'unavailable',
-      asOf: certification?.asOf
-        ? new Date(certification.asOf).toISOString()
-        : null,
-      sourceRevision: sourcePublicRevision,
-      officialUrl,
-      ...updatingMetadata,
-    };
-  }
-
-  private publicRevisionIsAtOrBefore(
-    certificationRevision?: string | null,
-    sourceRevision?: string | null,
-  ): boolean {
-    if (
-      !certificationRevision ||
-      !sourceRevision ||
-      !/^\d+$/.test(certificationRevision) ||
-      !/^\d+$/.test(sourceRevision)
-    ) {
-      return false;
-    }
-    return BigInt(certificationRevision) <= BigInt(sourceRevision);
-  }
-
   /**
    * Recherche une zone d'alerte par son ID.
    * @param id - Identifiant unique de la zone
@@ -677,122 +517,6 @@ export class ZonesService implements OnModuleInit {
       `Aucune zone d’alerte en vigueur sur ce département.`,
       HttpStatus.NOT_FOUND,
     );
-  }
-
-  /**
-   * Recherche les zones en fonction des coordonnées géographiques (lon/lat).
-   * @param coords - Coordonnées géographiques
-   * @param allowMultiple - Autoriser plusieurs zones du même type
-   * @param overlapPolicy - Tolérance explicite des prescriptions équivalentes pour la consultation publique
-   * @returns Les zones correspondant aux coordonnées
-   */
-  searchZonesByLonLat(
-    coords: { lon: number; lat: number },
-    allowMultiple = false,
-    snapshot = this.requireSnapshot(),
-    overlapPolicy: 'strict' | 'equivalent-restrictions' = 'strict',
-  ): any[] {
-    const { lon, lat } = coords;
-    const zones = snapshot.zoneTree
-      .search(lon, lat, lon, lat)
-      .map((idx) => snapshot.features[idx])
-      .filter((feature) =>
-        booleanPointInPolygon([lon, lat], JSON.parse(feature.geometry)),
-      )
-      .map((feature) => snapshot.zonesIndex[feature.zoneId])
-      .filter(Boolean);
-
-    const conflictingGroups = allowMultiple
-      ? []
-      : this.findConflictingZoneGroups(zones, overlapPolicy);
-
-    if (conflictingGroups.length > 0) {
-      this.rejectZoneLookupConflict(conflictingGroups, true, overlapPolicy);
-    }
-
-    return zones;
-  }
-
-  private findConflictingZoneGroups(
-    zones: readonly any[],
-    overlapPolicy: 'strict' | 'equivalent-restrictions',
-  ): any[][] {
-    return ZONE_TYPES.map((type) =>
-      zones.filter((zone) => zone.type === type && !zone.ressourceInfluencee),
-    ).filter(
-      (group) =>
-        group.length > 1 &&
-        (overlapPolicy === 'strict' || !haveEquivalentZoneRestrictions(group)),
-    );
-  }
-
-  private logZoneLookupConflict(
-    groups: readonly any[][],
-    byCoordinates: boolean,
-    overlapPolicy:
-      | 'strict'
-      | 'equivalent-restrictions' = 'equivalent-restrictions',
-  ) {
-    this.logger.warn(
-      JSON.stringify({
-        event: 'zone_lookup_conflict',
-        cause: byCoordinates
-          ? overlapPolicy === 'strict'
-            ? 'multiple_coordinate_zones'
-            : 'non_equivalent_restrictions'
-          : 'multiple_commune_zones',
-        groups: groups.map((group) => ({
-          type: group[0].type,
-          zoneIds: group
-            .map((zone) => zone.id)
-            .filter((id) => Number.isSafeInteger(id) && id > 0),
-        })),
-      }),
-    );
-  }
-
-  private rejectZoneLookupConflict(
-    groups: readonly any[][],
-    byCoordinates: boolean,
-    overlapPolicy:
-      | 'strict'
-      | 'equivalent-restrictions' = 'equivalent-restrictions',
-  ): never {
-    this.logZoneLookupConflict(groups, byCoordinates, overlapPolicy);
-    const response: ZoneLookupConflictDto = {
-      statusCode: HttpStatus.CONFLICT,
-      error: 'Conflict',
-      code: byCoordinates
-        ? 'ZONE_RESTRICTIONS_CONFLICT'
-        : 'ZONE_LOCATION_AMBIGUOUS',
-      message: byCoordinates
-        ? `Les zones d’alerte se chevauchent à cette localisation et ne permettent pas de déterminer les restrictions applicables.`
-        : `La commune comporte plusieurs zones d’alerte de même type.`,
-      zoneTypes: groups.map((group) => group[0].type),
-    };
-    throw new HttpException(response, HttpStatus.CONFLICT);
-  }
-
-  /**
-   * Recherche les zones associées à une commune donnée.
-   * @param commune - Code commune INSEE
-   * @param allowMultiple - Autoriser plusieurs zones du même type
-   * @returns Les zones correspondant à la commune
-   */
-  searchZonesByCommune(
-    commune,
-    allowMultiple = false,
-    snapshot = this.requireSnapshot(),
-  ) {
-    const zones = snapshot.zonesCommunesIndex[commune];
-    const conflicts = allowMultiple
-      ? []
-      : this.findConflictingZoneGroups(zones ?? [], 'strict');
-    if (conflicts.length > 0) {
-      this.rejectZoneLookupConflict(conflicts, false);
-    }
-
-    return zones;
   }
 
   /**
@@ -1254,210 +978,22 @@ export class ZonesService implements OnModuleInit {
     publicationId: string,
     allowedStatuses: ZonePublicationStatus[],
   ): Promise<ZoneCacheSnapshot> {
-    const rows = await this.zonePublicationRepository.query(
-      `
-        SELECT
-          publication."id" AS "publicationId",
-          publication."revision" AS "revision",
-          publication."sourceRevision"::text AS "sourceRevision",
-          publication."status" AS "status",
-          publication."sourceComputedAt" AS "sourceComputedAt",
-          publication."zoneCount" AS "zoneCount",
-          publication."communeLinkCount" AS "communeLinkCount",
-          publication."departmentCount" AS "departmentCount",
-          publication."contentFingerprint" AS "contentFingerprint",
-          publication."geojsonUrl" AS "geojsonUrl",
-          publication."geojsonChecksum" AS "geojsonChecksum",
-          publication."pmtilesUrl" AS "pmtilesUrl",
-          publication."pmtilesChecksum" AS "pmtilesChecksum",
-          publication."activatedAt" AS "activatedAt",
-          aggregate."payload" AS "aggregatePayload",
-          zone."id" AS "publicationZoneId",
-          zone."sourceZoneId" AS "sourceZoneId",
-          zone."departmentCode" AS "departmentCode",
-          zone."publicPayload" AS "publicPayload",
-          ST_AsGeoJSON(ST_Transform(zone."geom", 4326)) AS "geom",
-          COALESCE(
-            array_agg(commune."communeCode" ORDER BY commune."communeCode")
-              FILTER (WHERE commune."communeCode" IS NOT NULL),
-            ARRAY[]::varchar[]
-          ) AS "communeCodes"
-        FROM "zone_publication" publication
-        LEFT JOIN "zone_publication_zone" zone
-          ON zone."publicationId" = publication."id"
-        LEFT JOIN "zone_publication_commune" commune
-          ON commune."publicationId" = publication."id"
-          AND commune."publicationZoneId" = zone."id"
-        LEFT JOIN "zone_publication_aggregate" aggregate
-          ON aggregate."publicationId" = publication."id"
-        WHERE publication."id" = $1
-          AND publication."status" = ANY($2::varchar[])
-        GROUP BY
-          publication."id",
-          publication."revision",
-          publication."sourceRevision",
-          publication."status",
-          publication."sourceComputedAt",
-          publication."zoneCount",
-          publication."communeLinkCount",
-          publication."departmentCount",
-          publication."contentFingerprint",
-          publication."geojsonUrl",
-          publication."geojsonChecksum",
-          publication."pmtilesUrl",
-          publication."pmtilesChecksum",
-          publication."activatedAt",
-          aggregate."payload",
-          zone."id",
-          zone."sourceZoneId",
-          zone."departmentCode",
-          zone."publicPayload",
-          zone."geom"
-        ORDER BY zone."id"
-      `,
-      [publicationId, allowedStatuses],
+    const snapshot = await this.readPublicationSnapshot(
+      publicationId,
+      allowedStatuses,
     );
-
-    if (!rows.length) {
-      throw new HttpException(
-        `Cette publication n'est plus disponible.`,
-        HttpStatus.GONE,
-      );
-    }
-
-    const metadata = rows[0];
-    const zoneRows = rows.filter((row) => row.publicationZoneId !== null);
-    const expectedZoneCount = Number(metadata.zoneCount);
-    const expectedCommuneLinkCount = Number(metadata.communeLinkCount);
-    const communeAssociationCount = zoneRows.reduce(
-      (count, row) => count + row.communeCodes.length,
-      0,
-    );
-    if (
-      zoneRows.length !== expectedZoneCount ||
-      communeAssociationCount !== expectedCommuneLinkCount
-    ) {
-      throw new Error(
-        `Publication ${publicationId} incohérente (zones ${zoneRows.length}/${expectedZoneCount}, communes ${communeAssociationCount}/${expectedCommuneLinkCount}).`,
-      );
-    }
-
-    const zones = Object.freeze(
-      zoneRows.map((row) => {
-        if (
-          !row.publicPayload ||
-          typeof row.publicPayload !== 'object' ||
-          row.publicPayload.id === undefined
-        ) {
-          throw new Error(
-            `Publication ${publicationId}: payload public invalide pour la zone ${row.sourceZoneId}.`,
-          );
-        }
-        return this.deepFreeze({ ...row.publicPayload });
-      }),
-    );
-    const zonesWithGeom = zoneRows.map((row, index) => ({
-      ...zones[index],
-      geom: row.geom,
-      communes: row.communeCodes.map((code) => ({ code })),
-    }));
-    const indexes = await this.buildZoneIndexes(zonesWithGeom, zones);
-    const expectedAggregate = buildZonePublicationAggregate(
-      zones,
-      indexes.communeAssociationCount,
-    );
-    const aggregate = metadata.aggregatePayload || expectedAggregate;
-    if (
-      metadata.contentFingerprint &&
-      stableJson(aggregate) !== stableJson(expectedAggregate)
-    ) {
-      throw new Error(
-        `Publication ${publicationId}: agrégat départemental incohérent.`,
-      );
-    }
-    if (
-      metadata.contentFingerprint &&
-      Number(metadata.departmentCount) !==
-        Object.keys(aggregate.departments).length
-    ) {
-      throw new Error(
-        `Publication ${publicationId}: nombre de départements incohérent.`,
-      );
-    }
-    if (metadata.contentFingerprint) {
-      const actualFingerprint = computeZonePublicationFingerprint({
-        zones: zoneRows.map((row) => ({
-          sourceZoneId: row.sourceZoneId,
-          departmentCode: row.departmentCode,
-          type: row.publicPayload.type,
-          geometry: row.geom,
-          publicPayload: row.publicPayload,
-          communeCodes: row.communeCodes,
-        })),
-        aggregate,
-      });
-      if (actualFingerprint !== metadata.contentFingerprint) {
-        throw new Error(
-          `Publication ${publicationId}: empreinte de matérialisation incohérente.`,
-        );
-      }
-    }
+    const { zones, aggregate } = snapshot;
     const departmentSituation = Object.freeze(
       await this.departementsService.buildSituationSnapshot(zones, aggregate),
     );
     const communeArretesMunicipaux = Object.freeze([
       ...((await this.loadArretesMunicipaux()) || []),
     ]);
-    const sourceComputedAt = new Date(metadata.sourceComputedAt);
-    if (Number.isNaN(sourceComputedAt.getTime())) {
-      throw new Error(
-        `Publication ${publicationId}: date de calcul source invalide.`,
-      );
-    }
-    const sourceRevision = String(metadata.sourceRevision ?? '');
-    if (!/^\d+$/.test(sourceRevision)) {
-      throw new Error(
-        `Publication ${publicationId}: revision source invalide.`,
-      );
-    }
-
     return Object.freeze({
-      zones,
-      features: indexes.features,
-      zonesIndex: indexes.zonesIndex,
-      zonesCommunesIndex: indexes.zonesCommunesIndex,
-      zoneTree: indexes.zoneTree,
-      communeArretesMunicipaux,
-      version: sourceComputedAt,
-      loadedAt: new Date(),
-      communeAssociationCount: indexes.communeAssociationCount,
+      ...snapshot,
       departmentSituation,
-      aggregate,
-      publication: Object.freeze({
-        id: metadata.publicationId,
-        revision: String(metadata.revision),
-        sourceRevision,
-        geojsonUrl: metadata.geojsonUrl || null,
-        geojsonChecksum: metadata.geojsonChecksum || null,
-        pmtilesUrl: metadata.pmtilesUrl || null,
-        pmtilesChecksum: metadata.pmtilesChecksum || null,
-        zoneCount: expectedZoneCount,
-        contentFingerprint: metadata.contentFingerprint || null,
-        sourceComputedAt,
-        activatedAt: metadata.activatedAt
-          ? new Date(metadata.activatedAt)
-          : null,
-        status: metadata.status,
-      }),
+      communeArretesMunicipaux,
     });
-  }
-
-  private deepFreeze<T>(value: T): T {
-    if (!value || typeof value !== 'object' || Object.isFrozen(value)) {
-      return value;
-    }
-    Object.values(value).forEach((child) => this.deepFreeze(child));
-    return Object.freeze(value);
   }
 
   private async rebuildActiveDepartmentSituation(
@@ -1728,71 +1264,6 @@ export class ZonesService implements OnModuleInit {
         }),
       );
     }
-  }
-
-  /**
-   * Étape 4 : Construire une structure optimisée pour les recherches spatiales.
-   */
-  private async buildZoneIndexes(
-    zonesWithGeom: any[],
-    zones: readonly any[],
-  ): Promise<{
-    features: readonly ZoneSpatialFeature[];
-    zonesIndex: Readonly<Record<string, any>>;
-    zonesCommunesIndex: Readonly<Record<string, readonly any[]>>;
-    zoneTree: any;
-    communeAssociationCount: number;
-  }> {
-    const features: ZoneSpatialFeature[] = [];
-    const zonesCommunesIndex: Record<string, any[]> = {};
-    const zonesIndex = keyBy(zones, 'id');
-    let communeAssociationCount = 0;
-
-    if (zones.length === 0) {
-      return {
-        features: Object.freeze(features),
-        zonesIndex: Object.freeze(zonesIndex),
-        zonesCommunesIndex: Object.freeze(zonesCommunesIndex),
-        zoneTree: Object.freeze({ search: () => [] }),
-        communeAssociationCount,
-      };
-    }
-
-    // Import dynamique de Flatbush pour éviter les problèmes avec SSR.
-    const Flatbush = (await import('flatbush')).default;
-    const zoneTree = new Flatbush(zones.length);
-
-    for (const zone of zones) {
-      const fullZone = zonesWithGeom.find((z) => z.id === zone.id);
-      const geojson = JSON.parse(fullZone.geom);
-      const bbox = computeBbox(geojson);
-      features.push(
-        Object.freeze({
-          geometry: fullZone.geom,
-          zoneId: zone.id,
-        }),
-      );
-      zoneTree.add(bbox[0], bbox[1], bbox[2], bbox[3]);
-
-      for (const commune of fullZone.communes) {
-        if (!zonesCommunesIndex[commune.code]) {
-          zonesCommunesIndex[commune.code] = [];
-        }
-        zonesCommunesIndex[commune.code].push(zone);
-        communeAssociationCount++;
-      }
-    }
-
-    zoneTree.finish();
-    Object.values(zonesCommunesIndex).forEach(Object.freeze);
-    this.logger.log('ZONE TREE BUILT');
-    return {
-      features: Object.freeze(features),
-      zonesIndex: Object.freeze(zonesIndex),
-      zonesCommunesIndex: Object.freeze(zonesCommunesIndex),
-      zoneTree,
-      communeAssociationCount,
-    };
   }
 
   /**
@@ -2205,7 +1676,7 @@ export class ZonesService implements OnModuleInit {
     );
   }
 
-  private requireSnapshot(): ZoneCacheSnapshot {
+  protected requireSnapshot(): ZoneCacheSnapshot {
     if (this.activeSnapshot) return this.activeSnapshot;
 
     throw new HttpException(

@@ -3,6 +3,23 @@ import { BrevoClient } from '@getbrevo/brevo';
 import { JwtService } from '@nestjs/jwt';
 import { CommunesService } from '../communes/communes.service';
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
+
+export class SituationMailError extends Error {
+  constructor(
+    readonly kind:
+      | 'disabled'
+      | 'redirected'
+      | 'configuration'
+      | 'invalid'
+      | 'rejected'
+      | 'uncertain',
+    readonly statusCode?: number,
+  ) {
+    super(`Situation email: ${kind}`);
+    this.name = 'SituationMailError';
+  }
+}
 
 @Injectable()
 export class BrevoService {
@@ -25,7 +42,7 @@ export class BrevoService {
 
   /**
    * Envoie une mise à jour de situation par email via Brevo.
-   * Si les notifications sont désactivées, la méthode retourne immédiatement.
+   * Seul un identifiant Brevo confirme l'acceptation pour l'abonné.
    *
    * @param email Adresse email du destinataire.
    * @param niveauGraviteAep Niveau de gravité pour l'eau potable.
@@ -37,8 +54,9 @@ export class BrevoService {
    * @param codeCommune Code INSEE de la commune.
    * @param libelleLocalisation Libellé de localisation pour l'adresse.
    * @param profil Profil utilisateur pour personnaliser l'URL de restriction.
+   * @param idempotencyKey UUID à conserver en cas de reprise du même envoi.
    */
-  sendSituationUpdate(
+  async sendSituationUpdate(
     email: string,
     niveauGraviteAep: string,
     changementAep: boolean,
@@ -50,61 +68,107 @@ export class BrevoService {
     libelleLocalisation: string,
     profil: string,
     coordinates?: { lon: number | string; lat: number | string },
-  ) {
+    idempotencyKey: string = randomUUID(),
+  ): Promise<{ messageId: string }> {
     const isEmailEnabled =
       this.configService.get<string>('EMAIL_NOTIFICATIONS_ENABLED') === '1';
     if (!isEmailEnabled) {
-      return;
+      throw new SituationMailError('disabled');
     }
+    // Une redirection ne doit ni exposer le lien personnel ni valider l'envoi.
+    if (this.configService.get<string>('EMAIL_NOTIFICATIONS_DEV_RECIPIENT')) {
+      throw new SituationMailError('redirected');
+    }
+    if (!this.brevoClient) throw new SituationMailError('configuration');
 
-    const recipient =
-      this.configService.get<string>('EMAIL_NOTIFICATIONS_DEV_RECIPIENT') ||
-      email;
-
-    const restrictionUrl = new URL(
-      '/situation',
-      this.configService.get<string>('WEBSITE_URL'),
-    );
-    restrictionUrl.searchParams.set('profil', profil);
-    restrictionUrl.searchParams.set('adresse', libelleLocalisation);
-    if (coordinates?.lon != null && coordinates?.lat != null) {
-      const lon = Number(coordinates.lon);
-      const lat = Number(coordinates.lat);
-      if (
-        !Number.isFinite(lon) ||
-        !Number.isFinite(lat) ||
-        lon < -180 ||
-        lon > 180 ||
-        lat < -90 ||
-        lat > 90
-      ) {
-        throw new Error('Invalid subscription coordinates');
+    let params: Record<string, unknown>;
+    try {
+      const restrictionUrl = new URL(
+        '/situation',
+        this.configService.get<string>('WEBSITE_URL'),
+      );
+      restrictionUrl.searchParams.set('profil', profil);
+      restrictionUrl.searchParams.set('adresse', libelleLocalisation);
+      if (coordinates) {
+        const [lon, lat] = [coordinates.lon, coordinates.lat].map((value) =>
+          typeof value === 'string' &&
+          /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value.trim())
+            ? Number(value)
+            : value,
+        );
+        if (
+          typeof lon !== 'number' ||
+          typeof lat !== 'number' ||
+          !Number.isFinite(lon) ||
+          !Number.isFinite(lat) ||
+          Math.abs(lon) > 180 ||
+          Math.abs(lat) > 90
+        ) {
+          throw new SituationMailError('invalid');
+        }
+        restrictionUrl.searchParams.set('lon', String(lon));
+        restrictionUrl.searchParams.set('lat', String(lat));
+        if (codeCommune)
+          restrictionUrl.searchParams.set('commune', codeCommune);
       }
-      restrictionUrl.searchParams.set('lon', String(lon));
-      restrictionUrl.searchParams.set('lat', String(lat));
-      if (codeCommune) restrictionUrl.searchParams.set('commune', codeCommune);
+
+      params = {
+        address: libelleLocalisation,
+        city:
+          this.communesService.getCommune(codeCommune)?.nom ||
+          libelleLocalisation,
+        unsubscribeUrl: this.computeUnsubscribeUrl(email),
+        niveauGraviteAep: this.getniveauGraviteFr(niveauGraviteAep),
+        changementAep: changementAep && niveauGraviteAep !== 'indisponible',
+        niveauGraviteSup: this.getniveauGraviteFr(niveauGraviteSup),
+        changementSup: changementSup && niveauGraviteSup !== 'indisponible',
+        niveauGraviteSou: this.getniveauGraviteFr(niveauGraviteSou),
+        changementSou: changementSou && niveauGraviteSou !== 'indisponible',
+        restrictionUrl: restrictionUrl.toString(),
+      };
+    } catch (error) {
+      if (error instanceof SituationMailError) throw error;
+      throw new SituationMailError('configuration');
     }
 
-    const params = {
-      address: libelleLocalisation,
-      city:
-        this.communesService.getCommune(codeCommune)?.nom ||
-        libelleLocalisation,
-      unsubscribeUrl: this.computeUnsubscribeUrl(email),
-      niveauGraviteAep: this.getniveauGraviteFr(niveauGraviteAep),
-      changementAep,
-      niveauGraviteSup: this.getniveauGraviteFr(niveauGraviteSup),
-      changementSup,
-      niveauGraviteSou: this.getniveauGraviteFr(niveauGraviteSou),
-      changementSou,
-      restrictionUrl: restrictionUrl.toString(),
-    };
-
-    return this.sendMail(
-      this.getTemplateId(niveauGraviteAep, niveauGraviteSup, niveauGraviteSou),
-      recipient,
-      params,
-    );
+    try {
+      const response =
+        await this.brevoClient.transactionalEmails.sendTransacEmail(
+          {
+            templateId: this.getTemplateId(
+              niveauGraviteAep,
+              niveauGraviteSup,
+              niveauGraviteSou,
+            ),
+            to: [{ email }],
+            headers: { idempotencyKey },
+            params,
+          },
+          { timeoutInSeconds: 10 },
+        );
+      if (
+        typeof response?.messageId === 'string' &&
+        response.messageId.trim()
+      ) {
+        return { messageId: response.messageId };
+      }
+    } catch (error) {
+      // Le corps des erreurs Brevo peut contenir des données personnelles.
+      // Un doublon peut signifier que la première requête a déjà été acceptée.
+      const status = error?.statusCode;
+      if (Number.isInteger(status) && status >= 400 && status <= 599) {
+        const rejected =
+          status < 500 &&
+          status !== 408 &&
+          status !== 409 &&
+          error?.body?.code !== 'duplicate_parameter';
+        throw new SituationMailError(
+          rejected ? 'rejected' : 'uncertain',
+          status,
+        );
+      }
+    }
+    throw new SituationMailError('uncertain');
   }
 
   /**
@@ -140,9 +204,14 @@ export class BrevoService {
       alerte: 'alerte',
       alerte_renforcee: 'alerte renforcée',
       crise: 'crise',
+      // Le modèle 65 formule le niveau inchangé sous la forme « est en … ».
+      indisponible: 'situation indéterminée (données indisponibles)',
     };
 
-    return graviteMapping[niveauGravite] || '';
+    if (!Object.prototype.hasOwnProperty.call(graviteMapping, niveauGravite)) {
+      throw new SituationMailError('invalid');
+    }
+    return graviteMapping[niveauGravite];
   }
 
   /**

@@ -97,3 +97,54 @@ npm --prefix apps/frontend run build
 Les scénarios Cypress de `subscriptions.cy.js` et `rgaa-public-forms.cy.js`
 simulent les réponses d'abonnement : ils ne doivent pas envoyer de mails réels
 ni modifier des abonnements de production.
+
+## Alertes quotidiennes
+
+Le planificateur Scalingo lit `apps/backend/cron.json` et lance chaque jour
+`npm run start:notifications` à 16 h UTC, soit 17 h en hiver et 18 h en été à
+Paris. Le conteneur ponctuel ne démarre aucun serveur HTTP ni ordonnanceur Nest.
+L'envoi exige `NODE_ENV=prod`, `EMAIL_NOTIFICATIONS_ENABLED=1`, une clé Brevo
+et aucune redirection de développement. La préproduction ne fait aucun envoi.
+
+Pour simuler le traitement sur l'application visée, exécuter
+`npm run start:notifications -- --dry-run` dans un conteneur ponctuel de même
+taille. Cette simulation utilise PostgreSQL en lecture seule et ne contacte ni
+Brevo ni Mattermost. Elle prend le même verrou que l'envoi. La lancer hors
+du créneau des alertes.
+
+Le traitement vérifie la publication active, sa révision, son empreinte et
+l'absence de recalcul exigible. Il relit l'état de publication avant chaque
+lot et chaque écriture. Une commune active sans zone correspond à une levée
+uniquement si la disponibilité départementale de ce type d'eau le confirme.
+Une situation incertaine conserve le dernier niveau connu. Le premier niveau
+connu initialise le suivi sans envoi. Un changement confirmé sur plusieurs
+types suivis donne lieu à un seul mail. Les compteurs de niveaux portent donc
+sur les types d'eau et peuvent dépasser le nombre d'envois.
+
+### Exploitation et reprise
+
+Appliquer les migrations `SubscriptionMailPending1797408000000` et
+`NotificationCommuneIndex1797408001000` avant la première exécution. Le
+traitement parcourt les identifiants par lots de 1 000, sans charger les
+adresses électroniques dans les lots. Les inscriptions intervenues après
+le relevé de l'identifiant maximal attendent la prochaine exécution.
+
+- Vérifier `NOTIFICATIONS_START`, puis `NOTIFICATIONS_SUMMARY`. Le bilan
+  distingue les simulations, les passages complets, les chevauchements,
+  les données incomplètes, les envois acceptés par Brevo et ceux à vérifier.
+  Un envoi accepté ne garantit pas la réception. Un échec du compte rendu
+  (`NOTIFICATIONS_REPORT_UNAVAILABLE`) n'annule aucun envoi.
+- Un refus explicite conserve la situation précédente. Cinq échecs consécutifs
+  interrompent le passage. Après résolution, une reprise relit les situations
+  déjà enregistrées et ignore les envois en attente de vérification.
+- Une interruption entre réservation et validation, ou une réponse Brevo
+  incertaine, conserve une ligne dans `subscription_mail_pending`. Contrôler
+  l'historique transactionnel de Brevo pour cet abonnement, cette heure et
+  cette demande avant toute reprise. Si l'acceptation est confirmée, appliquer
+  la cible après vérification de la version et des préférences de l'abonnement,
+  puis supprimer le marqueur dans la même transaction. Si le refus est avéré,
+  supprimer seulement le marqueur. En cas de doute, le conserver. La suppression
+  d'un abonnement supprime son marqueur.
+- Avant un retour à une version avec cron web intégré, vérifier qu'aucun
+  traitement ponctuel n'est en cours, qu'il ne reste aucune demande en attente
+  et que la tâche Scalingo est retirée. Ne jamais lancer les deux à la fois.
